@@ -14,6 +14,7 @@ import { compartirPdf, descargarPdf } from '../../app/lib/archivoPdf';
 import { numeroVisibleVenta } from '../../app/lib/numeracionCaja';
 import { obtenerFacturaPorId } from '../../app/lib/supabase/facturaElectronicaDianService';
 import { datosPdfFacturaDianCompletos } from '../../app/lib/dian/representacionGrafica';
+import { alCambiarLogoNegocio } from '../../app/lib/logoNegocio';
 
 interface VentaParaCompartir {
   id: string;
@@ -30,6 +31,7 @@ interface VentaParaCompartir {
  * abrir varias facturas seguidas no repita esas consultas.
  */
 const configCache = new Map<string, { hasta: number; promesa: Promise<ConfigEmpresa> }>();
+alCambiarLogoNegocio(() => configCache.clear());
 
 function configDelNegocio(clienteId: string): Promise<ConfigEmpresa> {
   const guardada = configCache.get(clienteId);

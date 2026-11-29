@@ -17,6 +17,7 @@ import { buscarClienteFacturacion } from '../supabase/clientesFacturacionService
 import { getSupabaseClient } from '../supabase/config';
 import type { FacturaElectronicaDian } from './types';
 import type { ConfigEmpresa, ItemFactura, Venta } from '../pdfGenerator';
+import { alCambiarLogoNegocio } from '../logoNegocio';
 
 /** Medios de pago DIAN (cac:PaymentMeansCode) más comunes en un punto de venta. */
 const MEDIOS_PAGO: Record<string, string> = {
@@ -180,6 +181,7 @@ export function datosPdfFacturaDian(
  * Se guardan 4 minutos, el enlace firmado del logo dura 10.
  */
 const empresaNubeCache = new Map<string, { hasta: number; promesa: Promise<Partial<ConfigEmpresa>> }>();
+alCambiarLogoNegocio(() => empresaNubeCache.clear());
 
 export function empresaEnLaNube(clienteId: string): Promise<Partial<ConfigEmpresa>> {
   const guardada = empresaNubeCache.get(clienteId);

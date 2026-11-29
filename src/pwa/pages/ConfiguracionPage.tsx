@@ -17,11 +17,12 @@ import { TarjetaSoporte } from '../components/TarjetaSoporte';
 import { AjustesAlertasPago } from '../components/AjustesAlertasPago';
 import { ConectarIphone } from '../components/ConectarIphone';
 import { ConfigurarMiNegocio } from '../components/ConfigurarMiNegocio';
+import { LogoDelNegocio } from '../components/LogoDelNegocio';
 import { SeccionPlegable } from '../components/SeccionPlegable';
 import { InterruptorInventarioUniversal } from '../components/InterruptorInventarioUniversal';
 import { UltimosAvisosCodecVerify } from '../components/UltimosAvisosCodecVerify';
 import { ConectarCorreoBanco } from '../components/ConectarCorreoBanco';
-import { UserCircle, Briefcase, BellRing, ShieldCheck as EscudoPagos, Calculator } from 'lucide-react';
+import { UserCircle, Briefcase, BellRing, ShieldCheck as EscudoPagos, Calculator, Image as ImagenIcono } from 'lucide-react';
 import { MiContador } from '../../app/components/contador/MiContador';
 
 interface NegocioForm {
@@ -201,6 +202,12 @@ export default function ConfiguracionPage() {
               <SeccionPlegable titulo="Configurar mi negocio" subtitulo="Tipo de negocio, propina, precios e IVA" icono={Briefcase}>
                 <ConfigurarMiNegocio embebido />
                 <div className="mt-3"><InterruptorInventarioUniversal clienteId={empleado.cliente_id} /></div>
+              </SeccionPlegable>
+            )}
+
+            {esAdmin && (
+              <SeccionPlegable titulo="Logo y marca de la factura" subtitulo="Tu logo arriba y como marca de agua en tus facturas" icono={ImagenIcono} colorIcono="text-pink-400">
+                <LogoDelNegocio clienteId={empleado.cliente_id} nombreNegocio={form.nombre_negocio} />
               </SeccionPlegable>
             )}
 

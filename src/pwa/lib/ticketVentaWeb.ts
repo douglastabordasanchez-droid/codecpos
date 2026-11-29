@@ -6,6 +6,7 @@
 import type { TicketData } from '../../app/lib/thermalPrinter';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
 import { nombreMedioPago } from '../../app/lib/voz';
+import { alCambiarLogoNegocio } from '../../app/lib/logoNegocio';
 
 interface Empresa {
   datos: Record<string, any>;
@@ -15,6 +16,7 @@ interface Empresa {
 }
 
 let cache: { clienteId: string; empresa: Empresa } | null = null;
+alCambiarLogoNegocio(() => { cache = null; });
 
 export async function obtenerEmpresaWeb(clienteId: string): Promise<Empresa> {
   if (cache && cache.clienteId === clienteId && cache.empresa.expira > Date.now()) return cache.empresa;
