@@ -34,6 +34,10 @@ interface AndroidCodecVerifyBridge {
   configurarCodecVerify?(activo: boolean): void;
   /** Desde la versión 1.1.7: quita los avisos de la app de la barra (y el número del ícono). */
   limpiarNotificaciones?(): void;
+  /** Desde la versión 1.5.0: anota en Mis finanzas lo que entra y sale de las billeteras de este celular. */
+  activarFinanzas?(token: string): void;
+  desactivarFinanzas?(): void;
+  finanzasActivas?(): boolean;
 }
 
 declare global {
@@ -194,4 +198,23 @@ export async function limpiarAvisosDelIcono(): Promise<void> {
     const registro = await navigator.serviceWorker?.getRegistration();
     (await registro?.getNotifications())?.forEach((n) => n.close());
   } catch { /* sin service worker */ }
+}
+
+/**
+ * Lectura de billeteras para Mis finanzas (app 1.5.0 en adelante).
+ * 'sin_app': no estamos en la app Android; 'actualizar': la app es vieja.
+ */
+export function estadoLecturaFinanzas(): 'sin_app' | 'actualizar' | 'activa' | 'apagada' {
+  const b = getBridge();
+  if (!b) return 'sin_app';
+  if (typeof b.activarFinanzas !== 'function' || typeof b.finanzasActivas !== 'function') return 'actualizar';
+  try { return b.finanzasActivas() ? 'activa' : 'apagada'; } catch { return 'apagada'; }
+}
+
+export function activarLecturaFinanzas(token: string): boolean {
+  try { getBridge()?.activarFinanzas?.(token); return true; } catch { return false; }
+}
+
+export function desactivarLecturaFinanzas(): void {
+  try { getBridge()?.desactivarFinanzas?.(); } catch { /* no crítico */ }
 }

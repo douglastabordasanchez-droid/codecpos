@@ -131,6 +131,36 @@ class SupabaseApi {
     }
 
     /**
+     * Anota un aviso de billetera (recibido o enviado) en Mis finanzas del dueño
+     * (migración 0173). El servidor vuelve a clasificar y saca el valor.
+     * Devuelve 'anotado', 'repetido' o 'ignorado: ...'.
+     */
+    suspend fun registrarAvisoFinanzas(token: String, texto: String, entidad: String, huella: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val body = buildJsonObject {
+                put("p_token", token)
+                put("p_texto", texto)
+                put("p_entidad", entidad)
+                put("p_huella", huella)
+            }.toString()
+            val request = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/finanzas_registrar_aviso")
+                .addHeader("apikey", anonKey)
+                .addHeader("Authorization", "Bearer $anonKey")
+                .addHeader("Content-Type", "application/json")
+                .post(body.toRequestBody(jsonMedia))
+                .build()
+            client.newCall(request).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) Result.failure(IOException("finanzas_registrar_aviso: HTTP ${resp.code} $text"))
+                else Result.success(text.trim('"'))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Respaldo por IA — SOLO se llama cuando registrarPagoAutomatico() falló
      * porque el regex no pudo extraer un monto (ver PagoNotificationListenerService,
      * que revisa el mensaje de error antes de llamar aquí). La clave de

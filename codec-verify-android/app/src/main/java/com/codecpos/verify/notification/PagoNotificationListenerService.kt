@@ -84,6 +84,12 @@ class PagoNotificationListenerService : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         if (sbn.packageName == packageName) return // ignorar nuestras propias notificaciones
 
+        // Mis finanzas del dueño: lo que entra Y lo que sale de sus billeteras. No depende del
+        // negocio: funciona aunque Codec Verify esté apagado en el POS o la sesión no esté emparejada.
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) {
+            prefs.finanzasToken?.takeIf { it.isNotBlank() }?.let { anotarEnFinanzas(it, sbn, sbn.packageName, resolverEntidad(sbn.packageName)) }
+        }
+
         // 1) Interruptor del negocio: con Codec Verify apagado en el POS el aviso se descarta
         //    aquí mismo, sin leerlo, guardarlo ni enviarlo.
         val webhookToken = prefs.webhookToken
@@ -221,6 +227,48 @@ class PagoNotificationListenerService : NotificationListenerService() {
                 exitoso = exitoIA,
                 error = if (exitoIA) null else (resultadoIA.exceptionOrNull()?.message ?: "El regex y la IA no lograron leer el monto"),
             )
+        }
+    }
+
+    /** Avisos ya mandados a Mis finanzas (clave del aviso + hora), para no anotarlos dos veces. */
+    private val vistosFinanzas = HashMap<String, Long>()
+
+    /**
+     * Lo que entra (RECIBIDO) y lo que sale (ENVIADO: envíos, pagos, compras, retiros) de las
+     * billeteras de este celular va al libro de Mis finanzas. Solo apps de bancos conocidas,
+     * SMS de un banco o apps que hablen de dinero con un valor; el servidor vuelve a revisar.
+     */
+    private fun anotarEnFinanzas(token: String, sbn: StatusBarNotification, paquete: String, entidad: String?) {
+        if (paquete in Prefs.APPS_EXCLUIDAS) return
+        val texto = extraerTexto(sbn.notification)
+        if (texto.isBlank() || esAvisoDeCodecPos(texto) || !ClasificadorAviso.tieneValor(texto)) return
+        val clase = ClasificadorAviso.clasificar(texto).clase
+        if (clase == ClasificadorAviso.Clase.OTRO) return
+        val esSms = paquete in Prefs.APPS_SMS
+        val entidadFinal = when {
+            esSms -> ClasificadorAviso.entidadDeSms(remitente(sbn.notification), texto) ?: return
+            entidad != null -> entidad
+            ClasificadorAviso.hablaDeDinero(texto) -> Prefs.OTROS_BANCOS
+            else -> return
+        }
+        val textoFinal = if (entidadFinal == Prefs.OTROS_BANCOS) "${nombreApp(paquete)} | $texto" else texto
+        val hora = sbn.notification.`when`.takeIf { it > 0 } ?: sbn.postTime
+        val huella = "${sbn.key}|$hora|${textoFinal.hashCode()}"
+        val repetido = synchronized(vistosFinanzas) {
+            val ahora = System.currentTimeMillis()
+            vistosFinanzas.entries.removeAll { ahora - it.value > 30 * 60_000 }
+            vistosFinanzas.put(huella, ahora) != null
+        }
+        if (repetido) return
+        scope.launch {
+            var r = api.registrarAvisoFinanzas(token, textoFinal, entidadFinal, huella)
+            for (espera in longArrayOf(3_000, 10_000, 30_000)) {
+                if (r.isSuccess || r.exceptionOrNull()?.message?.contains("HTTP") == true) break
+                delay(espera)
+                r = api.registrarAvisoFinanzas(token, textoFinal, entidadFinal, huella)
+            }
+            // El libro ya no existe o cambiaron el código: se deja de anotar.
+            if (r.exceptionOrNull()?.message?.contains("inválido") == true) prefs.finanzasToken = null
         }
     }
 

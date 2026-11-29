@@ -11,14 +11,15 @@ import { Navigate } from 'react-router';
 import { toast } from 'sonner';
 import {
   ChevronLeft, ChevronRight, Plus, X, Loader2, Trash2, PiggyBank, Building2, User, Target, HandCoins,
-  CalendarClock, Users, Landmark, AlertTriangle, ArrowDownRight, ArrowUpRight, Repeat,
+  CalendarClock, Users, Landmark, AlertTriangle, ArrowDownRight, ArrowUpRight, Repeat, Smartphone, Inbox, Check,
 } from 'lucide-react';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
+import { estadoLecturaFinanzas, activarLecturaFinanzas, desactivarLecturaFinanzas } from '../lib/androidBridge';
 import { money } from '../lib/nubeConsultas';
 import { cargarMovimientos, calcularTotales, cargarRentabilidad } from '../lib/contabilidadNube';
 import {
   CATEGORIAS, CATEGORIA_RETIRO, categoriaDe, mesActual, moverMes, nombreMes, rangoMes, claveMes,
-  saldosPorCuenta, resumenDelMes, usoPresupuestos, estadoDeuda, estadoFijos, utilidadEmpresa, cuotaMensualMeta,
+  saldosPorCuenta, resumenDelMes, mesCompleto, usoPresupuestos, EVENTO_FINANZAS, tokenAvisos, estadoDeuda, estadoFijos, utilidadEmpresa, cuotaMensualMeta,
   misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso,
   type Ambito, type TipoMovimiento, type LibroFinanzas, type DatosFinanzas, type MovimientoFinanzas,
   type DeudaFinanzas, type FijoFinanzas, type MetaFinanzas, type PersonaFinanzas, type RolFinanzas,
@@ -27,7 +28,7 @@ import {
 type Pestana = 'resumen' | 'movimientos' | 'empresa' | 'presupuestos' | 'metas' | 'deudas' | 'cuentas' | 'acceso';
 
 const PESTANAS: Array<[Pestana, string]> = [
-  ['resumen', 'Resumen'], ['movimientos', 'Movimientos'], ['empresa', 'Empresa'], ['presupuestos', 'Presupuestos'],
+  ['resumen', 'Mi mes'], ['movimientos', 'Movimientos'], ['empresa', 'Empresa'], ['presupuestos', 'Presupuestos'],
   ['metas', 'Metas'], ['deudas', 'Deudas y fijos'], ['cuentas', 'Cuentas'], ['acceso', 'Acceso'],
 ];
 
@@ -188,6 +189,14 @@ export default function FinanzasPage() {
     return () => { vivo = false; };
   }, [empleado?.id, recargar]);
 
+  // El botón flotante anotó algo: se ve al instante.
+  useEffect(() => {
+    if (!libro) return;
+    const alCambiar = () => { recargar(libro); };
+    window.addEventListener(EVENTO_FINANZAS, alCambiar);
+    return () => window.removeEventListener(EVENTO_FINANZAS, alCambiar);
+  }, [libro, recargar]);
+
   // Caja del negocio para la pestaña Empresa (solo si el libro es de este negocio).
   const [caja, setCaja] = useState<null | { ingresos: number; gastos: number; costo: number; ventas: number }>(null);
   const [cargandoCaja, setCargandoCaja] = useState(false);
@@ -206,6 +215,9 @@ export default function FinanzasPage() {
 
   const saldos = useMemo(() => saldosPorCuenta(datos.cuentas, datos.movimientos), [datos]);
   const personal = useMemo(() => resumenDelMes(datos.movimientos, mes, 'personal'), [datos, mes]);
+  const delMes = useMemo(() => mesCompleto(datos.movimientos, mes), [datos, mes]);
+  const esEsteMes = mes === mesActual();
+  const mesPasado = mes < mesActual();
   const empresaManual = useMemo(() => resumenDelMes(datos.movimientos, mes, 'empresa'), [datos, mes]);
   const empresa = useMemo(() => utilidadEmpresa(caja ?? { ingresos: 0, gastos: 0, costo: 0 }, datos.movimientos, mes), [caja, datos, mes]);
   const presupuestos = useMemo(() => usoPresupuestos(datos.presupuestos, datos.movimientos, mes), [datos, mes]);
@@ -246,7 +258,7 @@ export default function FinanzasPage() {
         </div>
         {puedeEditar && (
           <button onClick={() => setHoja({ tipo: 'movimiento' })} aria-label="Registrar movimiento"
-            className="h-11 w-11 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+            className="h-11 w-11 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 hidden lg:flex items-center justify-center shadow-lg shadow-emerald-500/30">
             <Plus className="w-5 h-5 text-white" />
           </button>
         )}
@@ -273,29 +285,48 @@ export default function FinanzasPage() {
         <div className="px-5 space-y-3">
           {pestana === 'resumen' && (
             <>
-              <div className="rounded-2xl p-5 bg-gradient-to-br from-emerald-500/90 to-teal-700/90 shadow-xl shadow-emerald-500/10">
-                <p className="text-white/80 text-xs font-bold uppercase tracking-wide">Lo que tienes hoy</p>
-                <p className="text-white text-3xl font-black mt-1">{money(totalCuentas + meDeben - debo)}</p>
-                <p className="text-white/75 text-xs mt-1">En cuentas {money(totalCuentas)} · te deben {money(meDeben)} · debes {money(debo)}</p>
+              {/* Cada mes es un libro aparte: del día 1 al último arranca en $0. */}
+              <div className="rounded-3xl p-5 bg-gradient-to-br from-emerald-500/90 to-teal-700/90 shadow-xl shadow-emerald-500/10">
+                <p className="text-white/80 text-xs font-bold uppercase tracking-wide">
+                  {mesPasado ? `Así cerraste ${nombreMes(mes).toLowerCase()}` : esEsteMes ? `Tu ${nombreMes(mes).toLowerCase()} · arrancó en $0` : nombreMes(mes)}
+                </p>
+                <p className="text-white/80 text-sm mt-2">{delMes.queda >= 0 ? 'Te queda' : 'Gastaste de más'}</p>
+                <p className="text-white text-4xl font-black leading-tight">{money(Math.abs(delMes.queda))}</p>
+                <div className="grid grid-cols-2 gap-2 mt-4">
+                  <div className="rounded-2xl bg-black/15 p-3">
+                    <p className="text-white/75 text-[11px] font-semibold flex items-center gap-1"><ArrowUpRight className="w-3.5 h-3.5" /> Entró</p>
+                    <p className="text-white text-lg font-black">{money(delMes.entro)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-black/15 p-3">
+                    <p className="text-white/75 text-[11px] font-semibold flex items-center gap-1"><ArrowDownRight className="w-3.5 h-3.5" /> Salió</p>
+                    <p className="text-white text-lg font-black">{money(delMes.salio)}</p>
+                  </div>
+                </div>
+                {delMes.salio > 0 && <p className="text-white/75 text-xs mt-3">Gastas en promedio {money(delMes.promedioDiario)} al día{delMes.entro > 0 && delMes.queda > 0 ? ` · ahorras el ${Math.round((delMes.queda / delMes.entro) * 100)} %` : ''}</p>}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <Tarjeta>
-                  <p className="text-slate-400 text-xs font-semibold flex items-center gap-1"><User className="w-3.5 h-3.5" /> Personal del mes</p>
-                  <p className={`text-xl font-black mt-1 ${personal.balance >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(personal.balance)}</p>
-                  <p className="text-slate-500 text-[11px] mt-1">Entró {money(personal.ingresos)}<br />Salió {money(personal.gastos)}</p>
-                  {personal.ingresos > 0 && <p className="text-slate-400 text-[11px] mt-1">Ahorras el {Math.round(personal.tasaAhorro)} %</p>}
+              {delMes.porRevisar.length > 0 && (
+                <Tarjeta className="border-amber-500/40">
+                  <p className="text-amber-400 text-sm font-bold flex items-center gap-2 mb-1"><Inbox className="w-4 h-4" /> De tus billeteras, por revisar ({delMes.porRevisar.length})</p>
+                  <p className="text-slate-500 text-xs mb-2">Llegaron solos de tus avisos. Toca uno para ponerle categoría, o «Listo» si está bien así.</p>
+                  <div className="space-y-2">
+                    {delMes.porRevisar.slice(0, 6).map((m) => (
+                      <div key={m.id} className="flex items-center gap-2">
+                        <button onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} className="flex-1 min-w-0 text-left rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
+                          <p className={`text-sm font-bold ${m.tipo === 'ingreso' ? 'text-emerald-400' : 'text-rose-400'}`}>{m.tipo === 'ingreso' ? '+' : '−'}{money(m.monto)} <span className="text-slate-500 text-[11px] font-normal">· {fechaCorta(m.fecha)}</span></p>
+                          <p className="text-slate-400 text-[11px] truncate">{m.descripcion}</p>
+                        </button>
+                        {puedeEditar && (
+                          <button aria-label="Está bien así" onClick={() => ejecutar(() => fuente().guardar('finanzas_movimientos', libro!.id, { id: m.id, por_revisar: false }), 'Revisado')}
+                            className="h-10 px-3 rounded-xl bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Listo</button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </Tarjeta>
-                <Tarjeta>
-                  <p className="text-slate-400 text-xs font-semibold flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> Utilidad empresa</p>
-                  {cargandoCaja ? <Loader2 className="w-4 h-4 mt-2 text-slate-500 animate-spin" /> : (
-                    <>
-                      <p className={`text-xl font-black mt-1 ${empresa.utilidad >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(empresa.utilidad)}</p>
-                      <p className="text-slate-500 text-[11px] mt-1">Margen {Math.round(empresa.margen)} %<br />Retiraste {money(empresa.retiros)}</p>
-                    </>
-                  )}
-                </Tarjeta>
-              </div>
+              )}
+
+              {libro && puedeEditar && esEsteMes && <LecturaBilleteras libroId={libro.id} />}
 
               {alertas.length > 0 && (
                 <Tarjeta className="border-amber-500/40">
@@ -305,8 +336,8 @@ export default function FinanzasPage() {
               )}
 
               <Tarjeta>
-                <p className="text-white font-bold text-sm mb-3">¿En qué se fue tu plata este mes?</p>
-                {personal.porCategoria.length === 0 ? <p className="text-slate-500 text-sm">Aún no registras gastos personales este mes.</p> : (
+                <p className="text-white font-bold text-sm mb-3">¿En qué se fue tu plata?</p>
+                {personal.porCategoria.length === 0 ? <p className="text-slate-500 text-sm">{esEsteMes ? 'Aún no anotas gastos este mes. Usa el botón + de abajo.' : 'Sin gastos personales ese mes.'}</p> : (
                   <div className="space-y-2.5">
                     {personal.porCategoria.slice(0, 6).map(({ categoria, total }) => (
                       <div key={categoria.id}>
@@ -319,11 +350,56 @@ export default function FinanzasPage() {
               </Tarjeta>
 
               <Tarjeta>
-                <p className="text-white font-bold text-sm mb-2">Cuentas</p>
-                {datos.cuentas.filter((c) => c.activa).map((c) => (
-                  <div key={c.id} className="flex justify-between py-1.5 text-sm"><span className="text-slate-300">{c.nombre}</span><span className={`font-semibold ${(saldos.get(c.id) || 0) < 0 ? 'text-red-400' : 'text-white'}`}>{money(saldos.get(c.id) || 0)}</span></div>
-                ))}
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-white font-bold text-sm">Lo último del mes</p>
+                  {delMes.movimientos.length > 5 && <button onClick={() => setPestana('movimientos')} className="text-emerald-400 text-xs font-bold">Ver todo</button>}
+                </div>
+                {delMes.movimientos.length === 0 ? <p className="text-slate-500 text-sm">Nada todavía.</p> : (
+                  <div className="space-y-1">
+                    {delMes.movimientos.slice(0, 5).map((m) => {
+                      const cat = categoriaDe(m.ambito, m.tipo, m.categoria);
+                      return (
+                        <button key={m.id} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} className="w-full flex items-center gap-3 py-1.5 text-left">
+                          <span className="text-lg w-7 text-center">{cat.emoji}</span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-slate-200 text-sm truncate">{m.descripcion || cat.nombre}</span>
+                            <span className="block text-slate-500 text-[11px]">{fechaCorta(m.fecha)}{m.origen === 'aviso' ? ' · de tu billetera' : ''}</span>
+                          </span>
+                          <span className={`text-sm font-bold ${m.tipo === 'ingreso' ? 'text-emerald-400' : m.tipo === 'gasto' ? 'text-rose-400' : 'text-sky-400'}`}>{m.tipo === 'ingreso' ? '+' : m.tipo === 'gasto' ? '−' : ''}{money(m.monto)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </Tarjeta>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Tarjeta>
+                  <p className="text-slate-400 text-xs font-semibold flex items-center gap-1"><User className="w-3.5 h-3.5" /> Personal del mes</p>
+                  <p className={`text-xl font-black mt-1 ${personal.balance >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(personal.balance)}</p>
+                  <p className="text-slate-500 text-[11px] mt-1">Entró {money(personal.ingresos)}<br />Salió {money(personal.gastos)}</p>
+                </Tarjeta>
+                <Tarjeta>
+                  <p className="text-slate-400 text-xs font-semibold flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> Utilidad empresa</p>
+                  {cargandoCaja ? <Loader2 className="w-4 h-4 mt-2 text-slate-500 animate-spin" /> : (
+                    <>
+                      <p className={`text-xl font-black mt-1 ${empresa.utilidad >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(empresa.utilidad)}</p>
+                      <p className="text-slate-500 text-[11px] mt-1">Margen {Math.round(empresa.margen)} %<br />Retiraste {money(empresa.retiros)}</p>
+                    </>
+                  )}
+                </Tarjeta>
+              </div>
+
+              {datos.cuentas.some((c) => c.activa) && (
+                <Tarjeta>
+                  <p className="text-white font-bold text-sm">Saldo en tus cuentas hoy</p>
+                  <p className="text-slate-500 text-[11px] mb-2">Esto no se reinicia: es la plata que tienes. Te deben {money(meDeben)} · debes {money(debo)}.</p>
+                  {datos.cuentas.filter((c) => c.activa).map((c) => (
+                    <div key={c.id} className="flex justify-between py-1.5 text-sm"><span className="text-slate-300">{c.nombre}</span><span className={`font-semibold ${(saldos.get(c.id) || 0) < 0 ? 'text-red-400' : 'text-white'}`}>{money(saldos.get(c.id) || 0)}</span></div>
+                  ))}
+                  <div className="flex justify-between pt-2 mt-1 border-t border-slate-800 text-sm"><span className="text-white font-bold">Total</span><span className="text-white font-black">{money(totalCuentas)}</span></div>
+                </Tarjeta>
+              )}
             </>
           )}
 
@@ -539,7 +615,7 @@ function ListaMovimientos({ datos, mes, puedeEditar, onEditar }: { datos: DatosF
             <div className="min-w-0 flex-1">
               <p className="text-white font-semibold text-sm truncate">{m.descripcion || cat.nombre}</p>
               <p className="text-slate-500 text-xs truncate">
-                {fechaCorta(m.fecha)} · {cat.nombre} · {m.ambito === 'empresa' ? 'Empresa' : 'Personal'}
+                {m.por_revisar ? '📲 Por revisar · ' : m.origen === 'aviso' ? '📲 ' : ''}{fechaCorta(m.fecha)} · {cat.nombre} · {m.ambito === 'empresa' ? 'Empresa' : 'Personal'}
                 {m.cuenta_id && cuentas.get(m.cuenta_id) ? ` · ${cuentas.get(m.cuenta_id)}${m.tipo === 'transferencia' && m.cuenta_destino_id ? ` → ${cuentas.get(m.cuenta_destino_id) || ''}` : ''}` : ''}
               </p>
             </div>
@@ -583,12 +659,14 @@ function FormMovimiento({ libroId, datos, inicial, onCerrar, ejecutar, empleadoI
       descripcion: descripcion.trim() || null,
       deuda_id: inicial?.deuda_id ?? null,
       fijo_id: inicial?.fijo_id ?? null,
+      ...(inicial?.por_revisar ? { por_revisar: false } : {}),
     }), inicial?.id ? 'Movimiento actualizado' : tipo === 'gasto' ? 'Gasto registrado' : tipo === 'ingreso' ? 'Ingreso registrado' : 'Transferencia registrada');
     setGuardando(false);
   };
 
   return (
-    <Hoja titulo={inicial?.id ? 'Editar movimiento' : 'Nuevo movimiento'} onCerrar={onCerrar}>
+    <Hoja titulo={inicial?.por_revisar ? 'Revisar movimiento' : inicial?.id ? 'Editar movimiento' : 'Nuevo movimiento'} onCerrar={onCerrar}>
+      {inicial?.por_revisar && inicial.descripcion && <p className="text-slate-400 text-xs rounded-xl bg-slate-900 border border-slate-800 p-3">📲 {inicial.descripcion}</p>}
       <Segmento opciones={[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transferencia', 'Transferencia']]} valor={tipo} onCambio={setTipo} />
       {tipo !== 'transferencia' && <Segmento opciones={[['personal', 'Personal'], ['empresa', 'Empresa']]} valor={ambito} onCambio={setAmbito} />}
       <Campo label="Valor"><InputDinero valor={monto} onCambio={setMonto} autoFocus={!inicial?.monto} /></Campo>
@@ -822,5 +900,57 @@ function Acceso({ libroId, miId }: { libroId: string; miId: string }) {
         </div>
       </Tarjeta>
     </>
+  );
+}
+
+/**
+ * Lectura de billeteras: en la app Android de Codec POS, lo que entra y sale de
+ * Nequi, Daviplata y los bancos de este celular se anota solo en el mes.
+ */
+function LecturaBilleteras({ libroId }: { libroId: string }) {
+  const [estado, setEstado] = useState(estadoLecturaFinanzas);
+  const [cambiando, setCambiando] = useState(false);
+  if (estado === 'sin_app') return null;
+  if (estado === 'actualizar') {
+    return (
+      <Tarjeta>
+        <p className="text-white font-bold text-sm flex items-center gap-2"><Smartphone className="w-4 h-4 text-emerald-400" /> Anotar solo lo de tus billeteras</p>
+        <p className="text-slate-400 text-xs mt-1">Actualiza la app Codec POS de este celular para que lo que recibes y envías por Nequi, Daviplata y tus bancos se anote solo.</p>
+        <a href="https://pos.codecstudio.online/descargas/codec-pos-verify.apk" className="mt-3 inline-flex h-10 px-4 rounded-xl bg-emerald-500 text-white text-sm font-bold items-center">Descargar la versión nueva</a>
+      </Tarjeta>
+    );
+  }
+  const activa = estado === 'activa';
+  const alternar = async () => {
+    setCambiando(true);
+    try {
+      if (activa) {
+        desactivarLecturaFinanzas();
+        toast.success('Este celular ya no anota tus billeteras');
+      } else {
+        const token = await tokenAvisos(libroId);
+        if (!activarLecturaFinanzas(token)) throw new Error('La app no respondió');
+        toast.success('Listo: lo que entre y salga de tus billeteras se anota solo', { description: 'Lo ves aquí en «por revisar» para ponerle categoría.' });
+      }
+      setEstado(estadoLecturaFinanzas());
+    } catch (e: any) {
+      toast.error('No se pudo cambiar', { description: e?.message });
+    }
+    setCambiando(false);
+  };
+  return (
+    <Tarjeta className={activa ? 'border-emerald-500/40' : ''}>
+      <div className="flex items-center gap-3">
+        <Smartphone className={`w-5 h-5 shrink-0 ${activa ? 'text-emerald-400' : 'text-slate-500'}`} />
+        <div className="flex-1 min-w-0">
+          <p className="text-white font-bold text-sm">Anotar solo lo de mis billeteras</p>
+          <p className="text-slate-500 text-[11px]">{activa ? 'Encendido: lo que recibes y lo que envías o pagas desde este celular se anota en el mes.' : 'Lee los avisos de Nequi, Daviplata y tus bancos en este celular: lo que entra y lo que sale.'}</p>
+        </div>
+        <button type="button" role="switch" aria-checked={activa} aria-label="Anotar billeteras" disabled={cambiando} onClick={alternar}
+          className={`relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-60 ${activa ? 'bg-emerald-500' : 'bg-slate-700'}`}>
+          <span className={`absolute top-1 w-5 h-5 rounded-full transition-all ${activa ? 'left-6' : 'left-1'}`} style={{ background: '#ffffff' }} />
+        </button>
+      </div>
+    </Tarjeta>
   );
 }

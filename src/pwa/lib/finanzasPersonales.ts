@@ -26,6 +26,10 @@ export interface MovimientoFinanzas {
   descripcion: string | null;
   deuda_id: string | null;
   fijo_id: string | null;
+  /** manual (formulario), rapido (botón flotante) o aviso (leído de una billetera). */
+  origen?: 'manual' | 'rapido' | 'aviso';
+  /** Llegó de un aviso y falta ponerle categoría. */
+  por_revisar?: boolean;
 }
 export interface PresupuestoFinanzas { id: string; ambito: Ambito; categoria: string; monto_mensual: number }
 export interface MetaFinanzas { id: string; nombre: string; objetivo: number; ahorrado: number; fecha_limite: string | null }
@@ -67,7 +71,8 @@ export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>
       { id: 'entretenimiento', nombre: 'Entretenimiento', emoji: '🎬' },
       { id: 'ropa', nombre: 'Ropa y cuidado', emoji: '👕' },
       { id: 'celular', nombre: 'Celular e internet', emoji: '📱' },
-      { id: 'familia', nombre: 'Familia', emoji: '👨‍👩‍👧' },
+      { id: 'familia', nombre: 'Familia y regalos', emoji: '👨‍👩‍👧' },
+      { id: 'envios', nombre: 'Plata que envié', emoji: '📤' },
       { id: 'deudas', nombre: 'Pago de deudas', emoji: '💳' },
       { id: 'otros', nombre: 'Otros', emoji: '📦' },
     ],
@@ -135,6 +140,55 @@ export function nombreMes(mes: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+// ── Registro rápido (botón flotante) ─────────────────────────────────────
+
+export interface Atajo {
+  id: string;
+  nombre: string;
+  emoji: string;
+  tipo: 'gasto' | 'ingreso';
+  categoria: string;
+  /** Valor sugerido la primera vez; después se recuerda el último que usaste. */
+  valor: number;
+}
+
+/** Lo que uno hace a diario: un toque, el valor y listo. */
+export const ATAJOS: Atajo[] = [
+  { id: 'tinto', nombre: 'Tinto', emoji: '☕', tipo: 'gasto', categoria: 'restaurantes', valor: 2000 },
+  { id: 'desayuno', nombre: 'Desayuno', emoji: '🥐', tipo: 'gasto', categoria: 'restaurantes', valor: 8000 },
+  { id: 'almuerzo', nombre: 'Almuerzo', emoji: '🍛', tipo: 'gasto', categoria: 'restaurantes', valor: 15000 },
+  { id: 'postre', nombre: 'Postre', emoji: '🍰', tipo: 'gasto', categoria: 'restaurantes', valor: 6000 },
+  { id: 'mecato', nombre: 'Mecato', emoji: '🍫', tipo: 'gasto', categoria: 'mercado', valor: 3000 },
+  { id: 'mercado', nombre: 'Mercado', emoji: '🛒', tipo: 'gasto', categoria: 'mercado', valor: 50000 },
+  { id: 'transporte', nombre: 'Transporte', emoji: '🚌', tipo: 'gasto', categoria: 'transporte', valor: 3200 },
+  { id: 'gasolina', nombre: 'Gasolina', emoji: '⛽', tipo: 'gasto', categoria: 'transporte', valor: 30000 },
+  { id: 'regalo', nombre: 'Regalo', emoji: '🎁', tipo: 'gasto', categoria: 'familia', valor: 50000 },
+  { id: 'salida', nombre: 'Salida', emoji: '🍻', tipo: 'gasto', categoria: 'entretenimiento', valor: 40000 },
+  { id: 'recarga', nombre: 'Recarga', emoji: '📱', tipo: 'gasto', categoria: 'celular', valor: 10000 },
+  { id: 'farmacia', nombre: 'Farmacia', emoji: '💊', tipo: 'gasto', categoria: 'salud', valor: 15000 },
+];
+
+const CLAVE_ATAJOS = 'codecpos_finanzas_atajos';
+const CLAVE_CUENTA = 'codecpos_finanzas_ultima_cuenta';
+
+/** Último valor usado en cada atajo (por celular). */
+export function valorAtajo(a: Atajo): number {
+  try { return Number(JSON.parse(localStorage.getItem(CLAVE_ATAJOS) || '{}')[a.id]) || a.valor; } catch { return a.valor; }
+}
+export function recordarValorAtajo(id: string, valor: number) {
+  try {
+    const m = JSON.parse(localStorage.getItem(CLAVE_ATAJOS) || '{}');
+    m[id] = valor;
+    localStorage.setItem(CLAVE_ATAJOS, JSON.stringify(m));
+  } catch { /* sin almacenamiento */ }
+}
+export const ultimaCuenta = () => { try { return localStorage.getItem(CLAVE_CUENTA) || ''; } catch { return ''; } };
+export const recordarCuenta = (id: string) => { try { localStorage.setItem(CLAVE_CUENTA, id); } catch { /* sin almacenamiento */ } };
+
+/** Aviso para que Mis finanzas se recargue cuando el botón flotante anota algo. */
+export const EVENTO_FINANZAS = 'codecpos:finanzas-cambio';
+export const avisarCambioFinanzas = () => window.dispatchEvent(new CustomEvent(EVENTO_FINANZAS));
+
 // ── Cálculos ──────────────────────────────────────────────────────────────
 
 /** Saldo de cada cuenta: inicial + ingresos − gastos ± transferencias (todo el historial). */
@@ -179,6 +233,44 @@ export function retirosDelMes(movimientos: MovimientoFinanzas[], mes: string): n
   return movimientos
     .filter((m) => m.ambito === 'personal' && m.tipo === 'ingreso' && m.categoria === CATEGORIA_RETIRO && claveMes(m.fecha) === mes)
     .reduce((a, m) => a + Number(m.monto), 0);
+}
+
+export interface MesCompleto {
+  /** Todo lo que entró este mes (personal y empresa registrados aquí). */
+  entro: number;
+  /** Todo lo que salió este mes. */
+  salio: number;
+  /** entro − salio: cada mes arranca en 0. */
+  queda: number;
+  personal: ResumenAmbito;
+  empresa: ResumenAmbito;
+  /** Movimientos del mes, del más reciente al más viejo (sin transferencias entre cuentas propias en los totales). */
+  movimientos: MovimientoFinanzas[];
+  porRevisar: MovimientoFinanzas[];
+  /** Gasto promedio por día transcurrido del mes. */
+  promedioDiario: number;
+}
+
+/**
+ * El mes como un libro aparte: del día 1 al último día empieza en 0. Las
+ * transferencias entre tus cuentas no cuentan como entrada ni salida.
+ */
+export function mesCompleto(movimientos: MovimientoFinanzas[], mes: string, hoy = new Date()): MesCompleto {
+  const delMes = movimientos
+    .filter((m) => claveMes(m.fecha) === mes)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || String((b as any).created_at || '').localeCompare(String((a as any).created_at || '')));
+  const personal = resumenDelMes(movimientos, mes, 'personal');
+  const empresa = resumenDelMes(movimientos, mes, 'empresa');
+  const entro = personal.ingresos + empresa.ingresos;
+  const salio = personal.gastos + empresa.gastos;
+  const { hasta } = rangoMes(mes);
+  const dias = mes === mesActual(hoy) ? hoy.getDate() : mes < mesActual(hoy) ? Number(hasta.slice(8)) : 1;
+  return {
+    entro, salio, queda: entro - salio, personal, empresa,
+    movimientos: delMes,
+    porRevisar: delMes.filter((m) => m.por_revisar),
+    promedioDiario: dias > 0 ? salio / dias : 0,
+  };
 }
 
 export interface UsoPresupuesto { presupuesto: PresupuestoFinanzas; categoria: Categoria; gastado: number; porcentaje: number; estado: 'bien' | 'cerca' | 'pasado' }
@@ -314,9 +406,39 @@ export async function guardar(tabla: Tabla, libroId: string, fila: Record<string
   lanzar(error);
 }
 
+/** Anota un movimiento y devuelve su id (para poder deshacerlo). */
+export async function anotar(libroId: string, fila: Record<string, unknown>): Promise<string> {
+  const { data, error } = await cliente().from('finanzas_movimientos').insert({ ...fila, libro_id: libroId }).select('id').single();
+  lanzar(error);
+  return String((data as { id: string }).id);
+}
+
 export async function borrar(tabla: Tabla, libroId: string, id: string): Promise<void> {
   const { error } = await cliente().from(tabla).delete().eq('id', id).eq('libro_id', libroId);
   lanzar(error);
+}
+
+/** Código del libro para que la app Android anote los avisos de las billeteras. */
+export async function tokenAvisos(libroId: string, nuevo = false): Promise<string> {
+  const { data, error } = await cliente().rpc('finanzas_token_avisos', { p_libro: libroId, p_nuevo: nuevo });
+  lanzar(error);
+  return String(data || '');
+}
+
+/** El libro donde anota el botón flotante: el primero en que puedes escribir. */
+let libroRapido: { empleado: string; libro: LibroFinanzas | null } | null = null;
+export async function libroParaRegistrar(empleadoId: string): Promise<LibroFinanzas | null> {
+  if (libroRapido?.empleado === empleadoId) return libroRapido.libro;
+  const libros = await misLibros();
+  const libro = libros.find((l) => l.rol !== 'lector') ?? null;
+  libroRapido = { empleado: empleadoId, libro };
+  return libro;
+}
+
+export async function cuentasDelLibro(libroId: string): Promise<CuentaFinanzas[]> {
+  const { data, error } = await cliente().from('finanzas_cuentas').select('*').eq('libro_id', libroId).eq('activa', true).order('created_at');
+  lanzar(error);
+  return ((data as CuentaFinanzas[]) || []).map((c) => ({ ...c, saldo_inicial: Number(c.saldo_inicial) || 0 }));
 }
 
 export async function personas(libroId: string): Promise<PersonaFinanzas[]> {

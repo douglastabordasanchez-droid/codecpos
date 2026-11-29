@@ -9,6 +9,7 @@ import { BottomNav } from './BottomNav';
 import { TopBar } from './TopBar';
 import { DesktopLayout } from './DesktopLayout';
 import { SucursalFlotante } from './SucursalFlotante';
+import { RegistroRapidoFlotante } from './RegistroRapidoFlotante';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { useModulosActivos } from '../hooks/useModulosActivos';
 import { PantallaBloqueoLicencia } from '../../app/components/licencia/PantallaBloqueoLicencia';
@@ -139,6 +140,7 @@ export function PwaLayout() {
       </main>
       {navInferiorVisible && <BottomNav />}
       <SucursalFlotante sobreNavInferior={navInferiorVisible} />
+      <RegistroRapidoFlotante sobreNavInferior={navInferiorVisible} />
     </>
   );
 }

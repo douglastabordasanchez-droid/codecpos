@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   saldosPorCuenta, resumenDelMes, usoPresupuestos, estadoDeuda, estadoFijos, utilidadEmpresa, cuotaMensualMeta,
-  moverMes, rangoMes, retirosDelMes, CATEGORIA_RETIRO, type MovimientoFinanzas,
+  moverMes, rangoMes, retirosDelMes, mesCompleto, CATEGORIA_RETIRO, type MovimientoFinanzas,
 } from './finanzasPersonales';
 
 const mov = (p: Partial<MovimientoFinanzas>): MovimientoFinanzas => ({
@@ -76,5 +76,21 @@ describe('finanzas personales', () => {
     expect(moverMes('2026-01', -1)).toBe('2025-12');
     expect(rangoMes('2026-02')).toEqual({ desde: '2026-02-01', hasta: '2026-02-28' });
     expect(cuotaMensualMeta({ id: 'm', nombre: 'Moto', objetivo: 1200, ahorrado: 200, fecha_limite: '2027-03-31' }, new Date(2026, 10, 26))).toBe(200);
+  });
+
+  it('cada mes arranca en 0: diciembre no arrastra noviembre', () => {
+    const m = [
+      mov({ tipo: 'ingreso', monto: 5000, fecha: '2026-11-30' }),
+      mov({ tipo: 'gasto', monto: 2000, fecha: '2026-12-01', por_revisar: true }),
+      mov({ tipo: 'ingreso', monto: 10000, fecha: '2026-12-05', ambito: 'empresa' }),
+      mov({ tipo: 'transferencia', monto: 7000, fecha: '2026-12-06', cuenta_id: 'a', cuenta_destino_id: 'b' }),
+    ];
+    const dic = mesCompleto(m, '2026-12', new Date(2026, 11, 10));
+    expect(dic.entro).toBe(10000);
+    expect(dic.salio).toBe(2000);
+    expect(dic.queda).toBe(8000);
+    expect(dic.porRevisar).toHaveLength(1);
+    expect(dic.promedioDiario).toBe(200);
+    expect(mesCompleto(m, '2027-01', new Date(2027, 0, 1)).queda).toBe(0);
   });
 });

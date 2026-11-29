@@ -98,6 +98,15 @@ class Prefs(context: Context) {
 
     val estaEmparejado: Boolean get() = !webhookToken.isNullOrBlank()
 
+    /**
+     * Código del libro de Mis finanzas del dueño (migración 0173). Con él, lo que entra y
+     * lo que sale de las billeteras de este celular se anota en sus finanzas del mes.
+     * Lo pone la web al encender «Anotar solo lo de mis billeteras»; cerrar sesión lo borra.
+     */
+    var finanzasToken: String?
+        get() = prefs.getString("finanzas_token", null)
+        set(value) = prefs.edit().putString("finanzas_token", value).apply()
+
     // ── Lectura del correo del banco (LectorCorreo). La clave de aplicación queda cifrada
     //    en este celular y solo se usa para conectarse al correo: nunca viaja a Codec POS.
     var correoActivo: Boolean

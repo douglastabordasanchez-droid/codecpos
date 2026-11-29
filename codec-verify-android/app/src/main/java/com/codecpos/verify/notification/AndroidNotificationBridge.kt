@@ -61,6 +61,22 @@ class AndroidNotificationBridge(
         }
     }
 
+    /** Desde la 1.5.0: Mis finanzas lee lo que entra y sale de las billeteras de este celular. */
+    @JavascriptInterface
+    fun activarFinanzas(token: String) {
+        if (token.isBlank()) return
+        prefs.finanzasToken = token
+        mainHandler.post { PagoNotificationListenerService.pedirReconexion(context.applicationContext) }
+    }
+
+    @JavascriptInterface
+    fun desactivarFinanzas() {
+        prefs.finanzasToken = null
+    }
+
+    @JavascriptInterface
+    fun finanzasActivas(): Boolean = !prefs.finanzasToken.isNullOrBlank()
+
     // 🔧 UX: antes había un ícono flotante propio (⚙️) además de la sección
     // "Automatización de pagos" de Configuración en la PWA — dos lugares de
     // ajustes confundían. Ahora Configuración tiene un botón que llama a
