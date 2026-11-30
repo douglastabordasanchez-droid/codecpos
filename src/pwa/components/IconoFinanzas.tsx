@@ -5,7 +5,7 @@
 import {
   ShoppingCart, House, Lightbulb, Bus, HeartPulse, BookOpen, UtensilsCrossed, Clapperboard, Shirt, Smartphone, Baby, Send,
   CreditCard, Package, Coffee, Church, Repeat, Building2, Briefcase, Wrench, Handshake, Landmark, Users, Server, Megaphone,
-  Hammer, Car, Receipt, Truck, Banknote, HandCoins, Gift, Croissant, CakeSlice, Candy, Fuel, Beer, Pill, Mail, CalendarCheck, Gem,
+  Hammer, Car, Receipt, Truck, Banknote, HandCoins, Gift, Croissant, CakeSlice, Candy, Fuel, Beer, Pill, Mail, CalendarCheck,
   type LucideIcon,
 } from 'lucide-react';
 import type { IconoFinanzas as NombreIcono } from '../lib/finanzasPersonales';
@@ -16,7 +16,7 @@ const ICONOS: Record<NombreIcono, LucideIcon> = {
   cafe: Coffee, iglesia: Church, repetir: Repeat, edificio: Building2, maletin: Briefcase, herramienta: Wrench, apreton: Handshake,
   banco: Landmark, personas: Users, servidor: Server, megafono: Megaphone, llave: Hammer, carro: Car, recibo: Receipt, camion: Truck,
   billete: Banknote, mano: HandCoins, regalo: Gift, croissant: Croissant, pastel: CakeSlice, dulce: Candy, gasolina: Fuel,
-  cerveza: Beer, pastilla: Pill, sobre: Mail, mensualidad: CalendarCheck, anillo: Gem,
+  cerveza: Beer, pastilla: Pill, sobre: Mail, mensualidad: CalendarCheck,
 };
 
 /** Color de la pastilla por tipo de movimiento. */

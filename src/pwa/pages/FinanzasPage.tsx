@@ -612,7 +612,7 @@ export default function FinanzasPage() {
             <>
               <Tarjeta>
                 <Titulo icono={Target} extra={puedeEditar ? <button onClick={() => setHoja({ tipo: 'meta' })} className="text-emerald-400 text-xs font-bold flex items-center gap-1 shrink-0"><Plus className="w-3.5 h-3.5" /> Nueva</button> : undefined}>Metas de ahorro</Titulo>
-                {datos.metas.length === 0 && <Vacio texto="Fondo de emergencia, el matrimonio, un viaje: crea la meta y ve abonándole." />}
+                {datos.metas.length === 0 && <Vacio texto="Fondo de emergencia, un viaje, un equipo nuevo: crea la meta y ve abonándole." />}
                 <div className="space-y-4">
                   {datos.metas.map((m) => {
                     const pct = (m.ahorrado / m.objetivo) * 100;
@@ -952,7 +952,7 @@ function FormMeta({ libroId, meta, sugerida, onCerrar, ejecutar }: { libroId: st
   const [fecha, setFecha] = useState(meta?.fecha_limite ?? '');
   return (
     <Hoja titulo={meta ? 'Editar meta' : 'Nueva meta de ahorro'} onCerrar={onCerrar}>
-      <Campo label="¿Para qué ahorras?"><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej: matrimonio, fondo de emergencia" className={claseInput} autoFocus /></Campo>
+      <Campo label="¿Para qué ahorras?"><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej: fondo de emergencia, un viaje" className={claseInput} autoFocus /></Campo>
       <Campo label="¿Cuánto necesitas?"><InputDinero valor={objetivo} onCambio={setObjetivo} /></Campo>
       <Campo label="¿Para cuándo? (opcional)"><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={claseInput} /></Campo>
       <div className="flex gap-2">

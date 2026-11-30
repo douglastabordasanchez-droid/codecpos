@@ -76,7 +76,7 @@ export type IconoFinanzas =
   | 'carrito' | 'casa' | 'bombillo' | 'bus' | 'salud' | 'libro' | 'cubiertos' | 'pelicula' | 'camisa' | 'celular'
   | 'familia' | 'enviar' | 'tarjeta' | 'caja' | 'cafe' | 'iglesia' | 'repetir' | 'edificio' | 'maletin' | 'herramienta'
   | 'apreton' | 'banco' | 'personas' | 'servidor' | 'megafono' | 'llave' | 'carro' | 'recibo' | 'camion' | 'billete'
-  | 'mano' | 'regalo' | 'croissant' | 'pastel' | 'dulce' | 'gasolina' | 'cerveza' | 'pastilla' | 'sobre' | 'mensualidad' | 'anillo';
+  | 'mano' | 'regalo' | 'croissant' | 'pastel' | 'dulce' | 'gasolina' | 'cerveza' | 'pastilla' | 'sobre' | 'mensualidad';
 
 export interface Categoria { id: string; nombre: string; icono: IconoFinanzas }
 
@@ -86,8 +86,6 @@ export const CATEGORIA_RETIRO = 'retiro_empresa';
 export const CATEGORIA_DIEZMO = 'diezmo';
 /** Tinto, mecato, postres: lo pequeño que se va sin sentirlo. */
 export const CATEGORIA_HORMIGA = 'hormiga';
-/** Todo lo de la boda: ropa, comida, salón, anillos. */
-export const CATEGORIA_MATRIMONIO = 'matrimonio';
 
 export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>> = {
   personal: {
@@ -106,7 +104,6 @@ export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>
       { id: 'entretenimiento', nombre: 'Entretenimiento', icono: 'pelicula' },
       { id: 'ropa', nombre: 'Ropa y cuidado', icono: 'camisa' },
       { id: 'regalos', nombre: 'Regalos', icono: 'regalo' },
-      { id: CATEGORIA_MATRIMONIO, nombre: 'Matrimonio', icono: 'anillo' },
       { id: 'educacion', nombre: 'Educación', icono: 'libro' },
       { id: 'envios', nombre: 'Plata que envié', icono: 'enviar' },
       { id: 'deudas', nombre: 'Pago de deudas', icono: 'tarjeta' },
@@ -628,23 +625,6 @@ export function consejosTarjeta(t: EstadoTarjeta, plataDisponible: number): Cons
   return c;
 }
 
-/** Consejos del matrimonio: ponerle tope y no cargarlo todo a la tarjeta. */
-function consejosMatrimonio(datos: DatosFinanzas, mes: string, tarjetas: EstadoTarjeta[]): Consejo[] {
-  const c: Consejo[] = [];
-  const delMes = datos.movimientos.filter((m) => claveMes(m.fecha) === mes && m.tipo === 'gasto' && m.categoria === CATEGORIA_MATRIMONIO);
-  const total = delMes.reduce((a, m) => a + Number(m.monto), 0);
-  const conTarjeta = delMes.filter((m) => tarjetas.some((t) => t.cuenta.id === m.cuenta_id)).reduce((a, m) => a + Number(m.monto), 0);
-  const meta = datos.metas.find((x) => /matrimonio|boda/i.test(x.nombre));
-  const tope = datos.presupuestos.find((p) => p.ambito === 'personal' && p.categoria === CATEGORIA_MATRIMONIO);
-  if (!meta && !tope) {
-    c.push({ id: 'boda-plan', nivel: 'idea', titulo: 'Ponle un tope al matrimonio', texto: 'Crea una meta «Matrimonio» con lo que falta (ropa, comida, salón) y la fecha. Así sabes cuánto apartar cada mes y no se va todo a la tarjeta.', accion: { tipo: 'meta', etiqueta: 'Crear meta' } });
-  }
-  if (total > 0 && conTarjeta / total > 0.5) {
-    c.push({ id: 'boda-tarjeta', nivel: 'aviso', titulo: 'Más de la mitad del matrimonio va en tarjeta', texto: `Van ${pesosCortos(conTarjeta)} de ${pesosCortos(total)} con tarjeta este mes. Paga con Nequi o efectivo lo que puedas y deja la tarjeta para lo que no admite otro medio.` });
-  }
-  return c;
-}
-
 // ── Asesor: consejos y recordatorios del mes, con reglas ─────────────────
 
 export interface Consejo {
@@ -719,13 +699,12 @@ export function asesor(
     c.push({ id: '5050', nivel: 'aviso', titulo: 'Estás retirando sin que la empresa deje utilidad', texto: `Llevas ${pesosCortos(reparto.retirado)} retirados. Mientras arranca es normal, pero anota cuánto le prestas a tu bolsillo.` });
   }
 
-  // Tarjetas de crédito y matrimonio.
+  // Tarjetas de crédito.
   const activas = datos.cuentas.filter((x) => x.activa);
   const tarjetas = activas.filter(esTarjeta).map((t) => estadoTarjeta(t, saldos.get(t.id) || 0, datos.movimientos, hoy));
   const plataDisponible = activas.filter((x) => !esTarjeta(x)).reduce((a, x) => a + (saldos.get(x.id) || 0), 0);
   if (esteMes) {
     for (const t of tarjetas) c.push(...consejosTarjeta(t, plataDisponible));
-    c.push(...consejosMatrimonio(datos, mes, tarjetas));
   }
 
   // Cuentas: ahorro, recibir y la que se va a cerrar.
