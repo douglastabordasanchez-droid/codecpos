@@ -11,6 +11,7 @@ import { getSupabaseClient } from '../../app/lib/supabase/config';
 import { codecVerifyPwaActivo, alternarCodecVerifyPwa, seguirCodecVerifyPwa } from '../lib/codecVerifyPwa';
 import { useAlertasPago } from '../hooks/useAlertasPago';
 import { PopupPagoRecibido } from './PopupPagoRecibido';
+import { RegistroRapidoFlotante } from './RegistroRapidoFlotante';
 import { useMenuPersonalizado, type GrupoMenu, type ItemMenu } from '../hooks/useMenuPersonalizado';
 import { HojaAccionesModulo, ModulosOcultos, usePresionLarga } from './EdicionMenu';
 import logo from '/logo.png';
@@ -177,6 +178,7 @@ export function DesktopLayout() {
           <Outlet />
         </main>
       </div>
+      <RegistroRapidoFlotante sobreNavInferior={false} />
     </div>
   );
 }

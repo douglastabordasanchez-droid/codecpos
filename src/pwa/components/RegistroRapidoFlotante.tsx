@@ -5,7 +5,7 @@
  * se marca con un teclado grande al alcance del pulgar y queda en Mis finanzas
  * del mes en curso.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as EventoPuntero } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { Plus, X, Delete, Loader2, Receipt, ArrowDownRight, ArrowUpRight, Send, PiggyBank, ChevronLeft, Inbox } from 'lucide-react';
@@ -22,7 +22,64 @@ import {
 } from '../lib/finanzasPersonales';
 
 /** Pantallas con su propia barra de cobro abajo: ahí el botón estorba. */
-const OCULTO_EN = ['/vender', '/login'];
+const OCULTO_EN = ['/login'];
+
+/** Dónde dejó el dueño el botón (se arrastra a cualquier parte y se recuerda en este equipo). */
+const CLAVE_POSICION = 'codecpos_boton_mas_posicion';
+const TAMANO = 56;
+const MARGEN = 8;
+type Posicion = { x: number; y: number };
+const ajustar = (p: Posicion): Posicion => ({
+  x: Math.min(Math.max(MARGEN, p.x), window.innerWidth - TAMANO - MARGEN),
+  y: Math.min(Math.max(MARGEN, p.y), window.innerHeight - TAMANO - MARGEN),
+});
+function posicionGuardada(): Posicion | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLAVE_POSICION) || 'null');
+    return v && typeof v.x === 'number' && typeof v.y === 'number' ? ajustar(v) : null;
+  } catch { return null; }
+}
+
+/** Arrastrar con el dedo o el mouse; un toque sin mover sigue siendo un clic. */
+function useArrastre() {
+  const [pos, setPos] = useState<Posicion | null>(() => (typeof window === 'undefined' ? null : posicionGuardada()));
+  const inicio = useRef<{ px: number; py: number; x: number; y: number; movio: boolean } | null>(null);
+  const acabaDeArrastrar = useRef(false);
+
+  useEffect(() => {
+    const alCambiar = () => setPos((p) => (p ? ajustar(p) : p));
+    window.addEventListener('resize', alCambiar);
+    return () => window.removeEventListener('resize', alCambiar);
+  }, []);
+
+  const onPointerDown = (e: EventoPuntero<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    inicio.current = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, movio: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: EventoPuntero<HTMLButtonElement>) => {
+    const i = inicio.current;
+    if (!i) return;
+    const dx = e.clientX - i.px;
+    const dy = e.clientY - i.py;
+    if (!i.movio && Math.hypot(dx, dy) < 8) return;
+    i.movio = true;
+    setPos(ajustar({ x: i.x + dx, y: i.y + dy }));
+  };
+  const onPointerUp = (e: EventoPuntero<HTMLButtonElement>) => {
+    const i = inicio.current;
+    inicio.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ya se soltó */ }
+    if (!i?.movio) return;
+    acabaDeArrastrar.current = true;
+    setTimeout(() => { acabaDeArrastrar.current = false; }, 0);
+    setPos((p) => {
+      if (p) try { localStorage.setItem(CLAVE_POSICION, JSON.stringify(p)); } catch { /* sin almacenamiento */ }
+      return p;
+    });
+  };
+  return { pos, acabaDeArrastrar, manejadores: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } };
+}
 
 interface Borrador {
   tipo: 'gasto' | 'ingreso';
@@ -50,6 +107,7 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
   const [cuentas, setCuentas] = useState<CuentaFinanzas[]>([]);
   const [porRevisar, setPorRevisar] = useState(0);
   const [borrador, setBorrador] = useState<Borrador | null>(null);
+  const { pos, acabaDeArrastrar, manejadores } = useArrastre();
 
   useEffect(() => {
     if (!acceso || !empleado) return;
@@ -92,10 +150,13 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
   return (
     <>
       <button
-        onClick={() => setAbierto(true)}
-        aria-label="Anotar gasto, ingreso o facturar"
-        className={`fixed z-30 right-4 h-14 w-14 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 shadow-xl shadow-emerald-500/30 border-4 border-slate-950 flex items-center justify-center active:scale-95 transition-transform ${
-          sobreNavInferior ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(1rem+env(safe-area-inset-bottom))]'
+        {...manejadores}
+        onClick={() => { if (!acabaDeArrastrar.current) setAbierto(true); }}
+        aria-label="Anotar gasto, ingreso o facturar (arrástralo para moverlo)"
+        title="Arrástralo para ponerlo donde quieras"
+        style={pos ? { left: pos.x, top: pos.y } : undefined}
+        className={`fixed z-30 h-14 w-14 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 shadow-xl shadow-emerald-500/30 border-4 border-slate-950 flex items-center justify-center active:scale-95 touch-none select-none ${
+          pos ? '' : `right-4 ${sobreNavInferior ? 'bottom-[calc(5.75rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(1rem+env(safe-area-inset-bottom))]'}`
         }`}
       >
         <Plus className="w-7 h-7 text-white" strokeWidth={3} />

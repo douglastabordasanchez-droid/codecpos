@@ -775,18 +775,23 @@ export default function FinanzasPage() {
 
   // Arriba de todo: cuánto tienes, cuánto te queda del mes y cómo cierras.
   const saldoArriba = (
-    <button onClick={() => !esPC && irA('mes')} className="w-full text-left rounded-3xl p-4 bg-gradient-to-br from-emerald-600 to-teal-800 shadow-xl shadow-emerald-500/10">
-      <div className="flex items-start justify-between gap-3">
+    <button onClick={() => !esPC && irA('mes')} className="relative overflow-hidden w-full text-left rounded-3xl p-5 bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-800 shadow-xl shadow-emerald-900/30 active:scale-[0.99] transition-transform">
+      <span aria-hidden className="pointer-events-none absolute -top-20 -right-16 h-56 w-56 rounded-full blur-2xl" style={{ background: 'rgba(255,255,255,0.16)' }} />
+      <span aria-hidden className="pointer-events-none absolute -bottom-24 -left-10 h-48 w-48 rounded-full blur-3xl" style={{ background: 'rgba(15,23,42,0.25)' }} />
+      <div className="relative flex items-start justify-between gap-3">
         <div>
-          <p className="text-white/75 text-xs font-semibold">Tienes hoy</p>
-          <p className="text-white text-3xl font-black leading-tight">{money(totalCuentas)}</p>
+          <p className="text-white/80 text-[11px] font-bold uppercase tracking-[0.12em]">Tienes hoy</p>
+          <p className="text-white text-[2.1rem] font-black leading-tight tracking-tight tabular-nums">{money(totalCuentas)}</p>
         </div>
-        {!esPC && <span className="text-white/80 text-[11px] font-semibold flex items-center gap-1 shrink-0 mt-1">Toca para ver más <ChevronRight className="w-3.5 h-3.5" /></span>}
+        {!esPC && <span className="text-white/80 text-[11px] font-semibold flex items-center gap-0.5 shrink-0 mt-1">Ver más <ChevronRight className="w-3.5 h-3.5" /></span>}
       </div>
-      <div className="grid grid-cols-3 gap-2 mt-3">
-        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Entró</p><p className="text-white text-sm font-black">{money(delMes.entro)}</p></div>
-        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Salió</p><p className="text-white text-sm font-black">{money(delMes.salio)}</p></div>
-        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Cierras en</p><p className={`text-sm font-black ${proyeccion.alCierre >= 0 ? 'text-white' : 'text-rose-200'}`}>{money(proyeccion.alCierre)}</p></div>
+      <div className="relative grid grid-cols-3 gap-2 mt-4">
+        {([['Entró', delMes.entro, ArrowUpRight], ['Salió', delMes.salio, ArrowDownRight], ['Cierras en', proyeccion.alCierre, TrendingUp]] as const).map(([t, v, Icono]) => (
+          <div key={t} className="rounded-2xl p-2.5 border" style={{ background: 'rgba(2,6,23,0.18)', borderColor: 'rgba(255,255,255,0.12)' }}>
+            <p className="text-white/70 text-[10px] font-semibold flex items-center gap-1"><Icono className="w-3 h-3" /> {t}</p>
+            <p className={`text-sm font-black tabular-nums truncate ${t === 'Cierras en' && v < 0 ? 'text-rose-200' : 'text-white'}`}>{money(v)}</p>
+          </div>
+        ))}
       </div>
     </button>
   );
@@ -847,7 +852,7 @@ export default function FinanzasPage() {
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
         <h1 className="text-white text-xl font-black flex items-center gap-2"><PiggyBank className="w-5 h-5 text-emerald-400" /> Mis finanzas</h1>
-        <p className="text-slate-400 text-xs truncate">Tu plata y la de la empresa, solo para ti{libro?.rol === 'lector' ? ' · solo lectura' : ''}</p>
+        <p className="text-slate-400 text-xs truncate first-letter:uppercase">{new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })} · solo para ti{libro?.rol === 'lector' ? ' · solo lectura' : ''}</p>
       </div>
       {esPC && puedeEditar && (
         <button onClick={() => setHoja({ tipo: 'movimiento' })} className="h-11 px-5 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-sm font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/30 shrink-0">
