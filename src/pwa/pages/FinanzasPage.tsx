@@ -14,18 +14,20 @@ import { toast } from 'sonner';
 import {
   ChevronLeft, ChevronRight, Plus, X, Loader2, Trash2, PiggyBank, Building2, User, Target, HandCoins, CalendarClock, Users,
   Landmark, ArrowDownRight, ArrowUpRight, Smartphone, Inbox, Check, TriangleAlert, BellRing, Lightbulb, CircleCheck, Church,
-  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot, CreditCard,
+  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot, CreditCard, LayoutDashboard, ArrowLeft,
 } from 'lucide-react';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
 import { money } from '../lib/nubeConsultas';
 import { cargarMovimientos, calcularTotales, cargarRentabilidad } from '../lib/contabilidadNube';
 import { estadoLecturaFinanzas, activarLecturaFinanzas, desactivarLecturaFinanzas } from '../lib/androidBridge';
 import { IconoFinanzas } from '../components/IconoFinanzas';
+import { useIsDesktop } from '../hooks/useIsDesktop';
 import {
   CATEGORIAS, CATEGORIA_RETIRO, CATEGORIA_DIEZMO, categoriaDe, mesActual, moverMes, nombreMes, rangoMes, claveMes,
   saldosPorCuenta, resumenDelMes, mesCompleto, estadoDeuda, utilidadEmpresa, cuotaMensualMeta,
   planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, EVENTO_FINANZAS, tokenAvisos,
   misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso, estadoTarjeta, esTarjeta, USO_SANO_TARJETA,
+  ATAJOS, valorAtajo, recordarValorAtajo, ultimaCuenta, recordarCuenta, type Atajo, type PlanDelMes,
   type Ambito, type TipoMovimiento, type LibroFinanzas, type DatosFinanzas, type MovimientoFinanzas, type CuentaFinanzas,
   type DeudaFinanzas, type FijoFinanzas, type MetaFinanzas, type PersonaFinanzas, type RolFinanzas, type Consejo, type LineaPlan,
   type PropositoCuenta,
@@ -34,7 +36,7 @@ import {
 type Pestana = 'mes' | 'plan' | 'movimientos' | 'empresa' | 'metas' | 'cuentas' | 'acceso';
 
 const PESTANAS: Array<[Pestana, string]> = [
-  ['mes', 'Mi mes'], ['plan', 'Plan del mes'], ['movimientos', 'Movimientos'], ['empresa', 'Empresa'],
+  ['mes', 'Resumen'], ['plan', 'Plan del mes'], ['movimientos', 'Movimientos'], ['empresa', 'Empresa'],
   ['metas', 'Metas y deudas'], ['cuentas', 'Cuentas'], ['acceso', 'Acceso'],
 ];
 
@@ -215,6 +217,252 @@ function FilaMovimiento({ m, cuentas, onClick }: { m: MovimientoFinanzas; cuenta
   );
 }
 
+// ── Inicio: anotar en la misma pantalla y lo que toca ─────────────────────
+
+const ayerISO = () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const COLOR_TIPO = {
+  gasto: { activo: 'bg-rose-500 text-white border-rose-500', boton: 'from-rose-500 to-red-600', texto: 'text-rose-300' },
+  ingreso: { activo: 'bg-emerald-500 text-white border-emerald-500', boton: 'from-emerald-500 to-teal-600', texto: 'text-emerald-300' },
+  transferencia: { activo: 'bg-sky-500 text-white border-sky-500', boton: 'from-sky-500 to-blue-600', texto: 'text-sky-300' },
+} as const;
+
+/** Botones de cuenta en fila, con el saldo debajo del nombre. */
+function ChipsCuenta({ cuentas, saldos, valor, onCambio, excluir }: {
+  cuentas: CuentaFinanzas[]; saldos: Map<string, number>; valor: string; onCambio: (id: string) => void; excluir?: string;
+}) {
+  return (
+    <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+      {cuentas.filter((c) => c.id !== excluir).map((c) => (
+        <button key={c.id} type="button" onClick={() => onCambio(c.id)}
+          className={`shrink-0 min-w-[96px] h-14 px-3 rounded-2xl border text-left ${valor === c.id ? 'bg-white text-slate-950 border-white' : 'bg-slate-900 border-slate-800 text-slate-200'}`}>
+          <span className={`block text-sm font-bold truncate ${valor === c.id ? 'text-slate-950' : 'text-white'}`}>{c.nombre}</span>
+          <span className={`block text-[11px] ${valor === c.id ? 'text-slate-600' : (saldos.get(c.id) || 0) < 0 ? 'text-rose-400' : 'text-slate-500'}`}>{money(saldos.get(c.id) || 0)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Anotar sin abrir nada: tipo, valor, categoría, cuenta y guardar, todo a la vista. */
+function Anotar({ libroId, datos, saldos, empleadoId, onGuardado }: {
+  libroId: string; datos: DatosFinanzas; saldos: Map<string, number>; empleadoId: string; onGuardado: () => Promise<void>;
+}) {
+  const cuentas = datos.cuentas.filter((c) => c.activa);
+  const inicialCuenta = () => {
+    const u = ultimaCuenta();
+    return cuentas.some((c) => c.id === u) ? u : cuentas.find((c) => c.proposito === 'diario')?.id ?? cuentas[0]?.id ?? '';
+  };
+  const [tipo, setTipo] = useState<TipoMovimiento>('gasto');
+  const [ambito, setAmbito] = useState<Ambito>('personal');
+  const [monto, setMonto] = useState(0);
+  const [categoria, setCategoria] = useState('mercado');
+  const [cuenta, setCuenta] = useState(inicialCuenta);
+  const [destino, setDestino] = useState('');
+  const [fecha, setFecha] = useState(hoyISO());
+  const [nota, setNota] = useState('');
+  const [atajo, setAtajo] = useState<string | null>(null);
+  const [todas, setTodas] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => { if (!cuenta && cuentas.length) setCuenta(inicialCuenta()); }, [cuentas.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Las categorías que más usas van primero.
+  const categorias = useMemo(() => {
+    if (tipo === 'transferencia') return [];
+    const lista = CATEGORIAS[ambito][tipo];
+    const usos = new Map<string, number>();
+    for (const m of datos.movimientos) if (m.tipo === tipo && m.ambito === ambito) usos.set(m.categoria, (usos.get(m.categoria) || 0) + 1);
+    return [...lista].sort((a, b) => (usos.get(b.id) || 0) - (usos.get(a.id) || 0));
+  }, [datos.movimientos, tipo, ambito]);
+  useEffect(() => {
+    if (tipo !== 'transferencia' && !categorias.some((c) => c.id === categoria)) setCategoria(categorias[0]?.id ?? 'otros');
+  }, [tipo, ambito]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (tipo === 'transferencia' && (!destino || destino === cuenta)) setDestino(cuentas.find((c) => c.id !== cuenta)?.id ?? '');
+  }, [tipo, cuenta]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visibles = todas ? categorias : categorias.slice(0, 7);
+  const atajos = tipo === 'gasto' && ambito === 'personal' ? ATAJOS : [];
+  const c = COLOR_TIPO[tipo];
+  const etiqueta = tipo === 'gasto' ? 'gasto' : tipo === 'ingreso' ? 'ingreso' : 'paso entre cuentas';
+
+  const usarAtajo = (a: Atajo) => {
+    setCategoria(a.categoria);
+    setMonto(valorAtajo(a));
+    setNota(a.nombre);
+    setAtajo(a.id);
+  };
+
+  const guardarAhora = async () => {
+    if (monto <= 0) { toast.error('Escribe el valor'); return; }
+    if (tipo === 'transferencia' && (!cuenta || !destino || cuenta === destino)) { toast.error('Elige de dónde sale y a dónde entra'); return; }
+    setGuardando(true);
+    try {
+      await fuente().guardar('finanzas_movimientos', libroId, {
+        creado_por: empleadoId, tipo, ambito: tipo === 'transferencia' ? 'personal' : ambito, monto, fecha,
+        categoria: tipo === 'transferencia' ? 'transferencia' : categoria,
+        cuenta_id: cuenta || null, cuenta_destino_id: tipo === 'transferencia' ? destino || null : null,
+        descripcion: nota.trim() || null,
+      });
+      if (cuenta) recordarCuenta(cuenta);
+      if (atajo) recordarValorAtajo(atajo, monto);
+      toast.success(`${tipo === 'gasto' ? 'Gasto' : tipo === 'ingreso' ? 'Ingreso' : 'Paso entre cuentas'} de ${money(monto)} anotado`);
+      setMonto(0); setNota(''); setAtajo(null); setFecha(hoyISO());
+      await onGuardado();
+    } catch (e: any) {
+      toast.error('No se pudo guardar', { description: e?.message });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Tarjeta className="space-y-4">
+      <div className="grid grid-cols-3 gap-2">
+        {([['gasto', 'Gasto', ArrowDownRight], ['ingreso', 'Me entró', ArrowUpRight], ['transferencia', 'Entre cuentas', ArrowLeftRight]] as const).map(([id, txt, Icono]) => (
+          <button key={id} type="button" onClick={() => { setTipo(id); setAtajo(null); }}
+            className={`h-14 rounded-2xl border text-sm font-bold flex flex-col items-center justify-center gap-0.5 ${tipo === id ? COLOR_TIPO[id].activo : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
+            <Icono className="w-4 h-4" /> {txt}
+          </button>
+        ))}
+      </div>
+
+      <div>
+        <div className="relative">
+          <span className={`absolute left-4 top-1/2 -translate-y-1/2 text-3xl font-black ${c.texto}`}>$</span>
+          <input
+            inputMode="numeric" value={conPuntos(monto)} placeholder="0" aria-label="Valor"
+            onChange={(e) => { setMonto(soloNumero(e.target.value)); setAtajo(null); }}
+            className="w-full h-20 rounded-2xl pl-12 pr-12 text-4xl font-black bg-slate-950 border border-slate-700 text-white outline-none focus:border-emerald-500"
+          />
+          {monto > 0 && <button type="button" onClick={() => setMonto(0)} aria-label="Borrar valor" className="absolute right-3 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center"><X className="w-4 h-4" /></button>}
+        </div>
+        <div className="grid grid-cols-4 gap-2 mt-2">
+          {[1000, 5000, 10000, 50000].map((v) => (
+            <button key={v} type="button" onClick={() => setMonto((m) => m + v)} className="h-10 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-sm font-bold">+{v >= 1000 ? `${v / 1000} mil` : v}</button>
+          ))}
+        </div>
+      </div>
+
+      {atajos.length > 0 && (
+        <div>
+          <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wide mb-1.5">Lo de siempre</p>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+            {atajos.map((a) => (
+              <button key={a.id} type="button" onClick={() => usarAtajo(a)}
+                className={`shrink-0 h-16 w-[72px] rounded-2xl border flex flex-col items-center justify-center gap-1 ${atajo === a.id ? 'bg-rose-500/15 border-rose-500' : 'bg-slate-900 border-slate-800'}`}>
+                <IconoFinanzas icono={a.icono} tamano="sm" tono={atajo === a.id ? 'gasto' : 'neutro'} />
+                <span className="text-[10px] text-slate-300 font-semibold leading-none">{a.nombre}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tipo !== 'transferencia' && (
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wide">¿En qué?</p>
+            <div className="flex gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800">
+              {([['personal', 'Personal'], ['empresa', 'Empresa']] as const).map(([id, txt]) => (
+                <button key={id} type="button" onClick={() => setAmbito(id)} className={`h-7 px-2.5 rounded-md text-[11px] font-bold ${ambito === id ? 'bg-slate-700 text-white' : 'text-slate-500'}`}>{txt}</button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {visibles.map((x) => (
+              <button key={x.id} type="button" onClick={() => { setCategoria(x.id); setAtajo(null); }}
+                className={`min-h-[68px] rounded-2xl p-1.5 text-[10px] font-semibold leading-tight flex flex-col items-center justify-center gap-1 border ${categoria === x.id ? 'bg-white/10 border-white text-white' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
+                <IconoFinanzas icono={x.icono} tamano="sm" tono={categoria === x.id ? tonoDe(tipo) : 'neutro'} />
+                <span className={`line-clamp-2 text-center ${categoria === x.id ? 'text-white' : 'text-slate-300'}`}>{x.nombre}</span>
+              </button>
+            ))}
+            {categorias.length > 7 && (
+              <button type="button" onClick={() => setTodas((v) => !v)} className="min-h-[68px] rounded-2xl border border-dashed border-slate-700 text-slate-400 text-[11px] font-bold flex flex-col items-center justify-center gap-1">
+                {todas ? <ChevronLeft className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{todas ? 'Menos' : 'Más'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wide mb-1.5">{tipo === 'ingreso' ? 'Entró a' : tipo === 'transferencia' ? 'Sale de' : 'Pagué con'}</p>
+        <ChipsCuenta cuentas={cuentas} saldos={saldos} valor={cuenta} onCambio={setCuenta} />
+        {tipo === 'transferencia' && (
+          <>
+            <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wide mb-1.5 mt-3">Entra a</p>
+            <ChipsCuenta cuentas={cuentas} saldos={saldos} valor={destino} onCambio={setDestino} excluir={cuenta} />
+          </>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[auto_1fr] gap-2 items-center">
+        <div className="flex gap-1 p-0.5 rounded-xl bg-slate-900 border border-slate-800">
+          {([[hoyISO(), 'Hoy'], [ayerISO(), 'Ayer']] as const).map(([f, txt]) => (
+            <button key={txt} type="button" onClick={() => setFecha(f)} className={`h-10 px-3 rounded-lg text-xs font-bold ${fecha === f ? 'bg-slate-700 text-white' : 'text-slate-500'}`}>{txt}</button>
+          ))}
+          <input type="date" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} aria-label="Otra fecha"
+            className={`h-10 w-10 rounded-lg bg-transparent text-transparent [color-scheme:dark] ${fecha !== hoyISO() && fecha !== ayerISO() ? 'w-[120px] text-white text-xs px-1' : ''}`} />
+        </div>
+        <input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota (opcional)" className="h-11 rounded-xl px-3 text-sm bg-slate-900 border border-slate-800 text-white outline-none focus:border-emerald-500 min-w-0" />
+      </div>
+
+      <button onClick={guardarAhora} disabled={guardando}
+        className={`w-full h-14 rounded-2xl bg-gradient-to-r ${c.boton} text-white text-base font-black flex items-center justify-center gap-2 disabled:opacity-60 active:scale-[0.99]`}>
+        {guardando ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
+        {monto > 0 ? `Anotar ${etiqueta} de ${money(monto)}` : `Anotar ${etiqueta}`}
+      </button>
+    </Tarjeta>
+  );
+}
+
+/** Lo que vence o llega pronto: un toque para pagarlo o marcarlo como recibido. */
+function LoQueToca({ plan, puedeEditar, onRegistrar, onVerPlan }: { plan: PlanDelMes; puedeEditar: boolean; onRegistrar: (l: LineaPlan) => void; onVerPlan: () => void }) {
+  const lineas = [...plan.gastos, ...plan.ingresos]
+    .filter((l) => !l.hecho && (l.vencido || l.enRango || l.faltan <= 7))
+    .sort((a, b) => Number(b.vencido) - Number(a.vencido) || a.faltan - b.faltan);
+  const pendientes = [...plan.gastos, ...plan.ingresos].filter((l) => !l.hecho).length;
+  return (
+    <Tarjeta>
+      <Titulo icono={CalendarClock} extra={<button onClick={onVerPlan} className="text-emerald-400 text-xs font-bold shrink-0">Ver plan</button>}>Lo que toca</Titulo>
+      {lineas.length === 0 ? (
+        <p className="text-slate-500 text-sm">{pendientes === 0 ? 'Todo el plan del mes está al día.' : `Nada en los próximos 7 días. Quedan ${pendientes} por más adelante.`}</p>
+      ) : (
+        <div className="divide-y divide-slate-800">
+          {lineas.slice(0, 6).map((l) => {
+            const ingreso = l.fijo.tipo === 'ingreso';
+            const cuando = l.vencido ? `Venció el ${l.dia}` : l.enRango && l.desde < l.dia ? `Del ${l.desde} al ${l.dia}` : l.faltan === 0 ? 'Hoy' : `En ${l.faltan} días (día ${l.dia})`;
+            return (
+              <div key={l.fijo.id} className="flex items-center gap-3 py-2.5">
+                <IconoFinanzas icono={categoriaDe(l.fijo.ambito, ingreso ? 'ingreso' : 'gasto', l.fijo.categoria).icono} tono={l.vencido ? 'gasto' : ingreso ? 'ingreso' : 'neutro'} tamano="sm" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-white text-sm font-semibold truncate">{l.fijo.nombre}</p>
+                  <p className={`text-[11px] ${l.vencido ? 'text-rose-400' : 'text-slate-500'}`}>{cuando} · {money(l.esperado)}</p>
+                </div>
+                {puedeEditar && (
+                  <button onClick={() => onRegistrar(l)} className={`h-10 px-3.5 rounded-xl text-xs font-bold shrink-0 ${ingreso ? 'bg-emerald-500/15 text-emerald-300' : l.vencido ? 'bg-rose-500 text-white' : 'bg-slate-800 text-white'}`}>
+                    {ingreso ? 'Ya llegó' : 'Pagué'}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Tarjeta>
+  );
+}
+
+const ICONO_PESTANA: Record<Pestana, typeof Plus> = {
+  mes: Wallet, plan: CalendarClock, movimientos: ArrowLeftRight, empresa: Building2, metas: Target, cuentas: Landmark, acceso: Users,
+};
+
 // ── Página ────────────────────────────────────────────────────────────────
 
 type HojaAbierta =
@@ -237,6 +485,10 @@ export default function FinanzasPage() {
   const [mes, setMes] = useState(mesActual());
   const [pestana, setPestana] = useState<Pestana>('mes');
   const [hoja, setHoja] = useState<HojaAbierta | null>(null);
+  const esPC = useIsDesktop();
+  const [resumenAbierto, setResumenAbierto] = useState(false);
+  /** Abre una sección del resumen (en el celular se abre encima). */
+  const irA = (p: Pestana) => { setPestana(p); setResumenAbierto(true); };
 
   const puedeEditar = !!libro && libro.rol !== 'lector';
 
@@ -296,6 +548,7 @@ export default function FinanzasPage() {
   const personal = useMemo(() => resumenDelMes(datos.movimientos, mes, 'personal'), [datos, mes]);
   const delMes = useMemo(() => mesCompleto(datos.movimientos, mes), [datos, mes]);
   const plan = useMemo(() => planDelMes(datos, mes), [datos, mes]);
+  const planHoy = useMemo(() => planDelMes(datos, mesActual()), [datos]);
   const diezmo = useMemo(() => diezmoDelMes(datos.movimientos, mes), [datos, mes]);
   const empresaManual = useMemo(() => resumenDelMes(datos.movimientos, mes, 'empresa'), [datos, mes]);
   const empresa = useMemo(() => utilidadEmpresa(caja ?? { ingresos: 0, gastos: 0, costo: 0 }, datos.movimientos, mes), [caja, datos, mes]);
@@ -340,8 +593,8 @@ export default function FinanzasPage() {
     const linea = a.fijoId ? [...plan.ingresos, ...plan.gastos].find((l) => l.fijo.id === a.fijoId) : undefined;
     if ((a.tipo === 'cobrar' || a.tipo === 'pagar') && linea) return registrarLinea(linea);
     if (a.tipo === 'anotar') return setHoja({ tipo: 'movimiento' });
-    if (a.tipo === 'revisar') return setPestana('movimientos');
-    if (a.tipo === 'cuentas') return setPestana('cuentas');
+    if (a.tipo === 'revisar') return irA('movimientos');
+    if (a.tipo === 'cuentas') return irA('cuentas');
     if (a.tipo === 'diezmo') return setHoja({ tipo: 'movimiento', mov: { tipo: 'gasto', ambito: 'personal', categoria: CATEGORIA_DIEZMO, monto: diezmo.pendiente, descripcion: 'Diezmo del mes' } });
     if (a.tipo === 'ahorrar') return setHoja({ tipo: 'movimiento', mov: { tipo: 'transferencia', cuenta_destino_id: ahorro?.id ?? null, descripcion: 'Ahorro del mes' } });
     if (a.tipo === 'meta') return setHoja({ tipo: 'meta', sugerida: { nombre: 'Fondo de emergencia', objetivo: Math.round((plan.gastoFijoEsperado + plan.variableEsperado) * 3) } });
@@ -350,41 +603,33 @@ export default function FinanzasPage() {
   const entregarDiezmo = () => alAccion({ id: 'diezmo', nivel: 'idea', titulo: '', texto: '', accion: { tipo: 'diezmo', etiqueta: '' } });
   const alertas = consejos.filter((c) => c.nivel === 'alerta').length;
 
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 pb-28">
-      <div className="px-5 pt-8 pb-3 flex items-center justify-between max-w-3xl mx-auto">
-        <div>
-          <h1 className="text-white text-xl font-black flex items-center gap-2"><PiggyBank className="w-5 h-5 text-emerald-400" /> Mis finanzas</h1>
-          <p className="text-slate-400 text-sm">Tu plata y la de la empresa, solo para ti{libro?.rol === 'lector' ? ' · solo lectura' : ''}</p>
-        </div>
-        {puedeEditar && (
-          <button onClick={() => setHoja({ tipo: 'movimiento' })} aria-label="Anotar movimiento"
-            className="h-11 px-4 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 hidden lg:flex items-center gap-2 text-white text-sm font-bold shadow-lg shadow-emerald-500/30">
-            <Plus className="w-5 h-5" /> Anotar
-          </button>
-        )}
-      </div>
+  const alertasArriba = consejos.filter((c) => c.nivel === 'alerta' || c.nivel === 'aviso').slice(0, 3);
 
-      <div className="px-5 flex items-center justify-between mb-3 max-w-3xl mx-auto">
-        <button onClick={() => setMes(moverMes(mes, -1))} className="h-9 w-9 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300" aria-label="Mes anterior"><ChevronLeft className="w-4 h-4" /></button>
-        <p className="text-white font-bold">{nombreMes(mes)}</p>
-        <button onClick={() => setMes(moverMes(mes, 1))} className="h-9 w-9 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300" aria-label="Mes siguiente"><ChevronRight className="w-4 h-4" /></button>
-      </div>
+  const selectorMes = (
+    <div className="flex items-center justify-between gap-2">
+      <button onClick={() => setMes(moverMes(mes, -1))} className="h-10 w-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300" aria-label="Mes anterior"><ChevronLeft className="w-4 h-4" /></button>
+      <button onClick={() => setMes(mesActual())} className="text-white font-bold">{nombreMes(mes)}{!esEsteMes && <span className="block text-emerald-400 text-[11px]">Volver a este mes</span>}</button>
+      <button onClick={() => setMes(moverMes(mes, 1))} className="h-10 w-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300" aria-label="Mes siguiente"><ChevronRight className="w-4 h-4" /></button>
+    </div>
+  );
 
-      <div className="px-5 mb-4 flex gap-2 overflow-x-auto no-scrollbar max-w-3xl mx-auto">
-        {PESTANAS.filter(([id]) => id !== 'acceso' || libro?.rol === 'dueno').map(([id, txt]) => (
+  const botonesPestana = (
+    <div className="grid grid-cols-4 lg:grid-cols-7 gap-2">
+      {PESTANAS.filter(([id]) => id !== 'acceso' || libro?.rol === 'dueno').map(([id, txt]) => {
+        const Icono = ICONO_PESTANA[id];
+        return (
           <button key={id} onClick={() => setPestana(id)}
-            className={`shrink-0 h-9 px-4 rounded-full text-sm font-bold flex items-center gap-1.5 ${pestana === id ? 'bg-emerald-500 text-white' : 'bg-slate-900 border border-slate-800 text-slate-400'}`}>
-            {txt}
-            {id === 'mes' && alertas > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{alertas}</span>}
+            className={`relative h-16 rounded-2xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 ${pestana === id ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
+            <Icono className="w-5 h-5" />{txt}
+            {id === 'mes' && alertas > 0 && <span className="absolute top-1.5 right-1.5 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{alertas}</span>}
           </button>
-        ))}
-      </div>
+        );
+      })}
+    </div>
+  );
 
-      {cargando ? (
-        <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>
-      ) : (
-        <div className="px-5 space-y-3 max-w-3xl mx-auto">
+  const contenidoResumen = (
+    <div className="space-y-3">
           {pestana === 'mes' && (
             <>
               {/* Cada mes es un libro aparte: del día 1 al último arranca en $0. */}
@@ -702,6 +947,111 @@ export default function FinanzasPage() {
           )}
 
           {pestana === 'acceso' && libro?.rol === 'dueno' && <Acceso libroId={libro.id} miId={empleado.id} />}
+    </div>
+  );
+
+  // Arriba de todo: cuánto tienes, cuánto te queda del mes y cómo cierras.
+  const saldoArriba = (
+    <button onClick={() => !esPC && irA('mes')} className="w-full text-left rounded-3xl p-4 bg-gradient-to-br from-emerald-600 to-teal-800 shadow-xl shadow-emerald-500/10">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-white/75 text-xs font-semibold">Tienes hoy</p>
+          <p className="text-white text-3xl font-black leading-tight">{money(totalCuentas)}</p>
+        </div>
+        {!esPC && <span className="text-white/80 text-[11px] font-semibold flex items-center gap-1 shrink-0 mt-1">Toca para ver más <ChevronRight className="w-3.5 h-3.5" /></span>}
+      </div>
+      <div className="grid grid-cols-3 gap-2 mt-3">
+        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Entró</p><p className="text-white text-sm font-black">{money(delMes.entro)}</p></div>
+        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Salió</p><p className="text-white text-sm font-black">{money(delMes.salio)}</p></div>
+        <div className="rounded-xl bg-black/15 p-2"><p className="text-white/70 text-[10px] font-semibold">Cierras en</p><p className={`text-sm font-black ${proyeccion.alCierre >= 0 ? 'text-white' : 'text-rose-200'}`}>{money(proyeccion.alCierre)}</p></div>
+      </div>
+    </button>
+  );
+
+  const inicio = (
+    <div className="space-y-3">
+      {saldoArriba}
+      {libro && puedeEditar && <Anotar libroId={libro.id} datos={datos} saldos={saldos} empleadoId={empleado.id} onGuardado={() => recargar(libro)} />}
+      <LoQueToca plan={planHoy} puedeEditar={puedeEditar} onRegistrar={registrarLinea} onVerPlan={() => irA('plan')} />
+      {!esPC && alertasArriba.length > 0 && (
+        <div className="space-y-2">
+          {alertasArriba.map((c) => <TarjetaConsejo key={c.id} c={c} onAccion={puedeEditar ? () => alAccion(c) : undefined} />)}
+          {consejos.length > alertasArriba.length && (
+            <button onClick={() => irA('mes')} className="w-full h-10 rounded-xl border border-slate-800 text-slate-300 text-xs font-bold">Ver los {consejos.length} consejos del asesor</button>
+          )}
+        </div>
+      )}
+      {delMes.porRevisar.length > 0 && (
+        <button onClick={() => irA('mes')} className="w-full h-12 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm font-bold flex items-center justify-center gap-2">
+          <Inbox className="w-4 h-4" /> {delMes.porRevisar.length} de tus billeteras por revisar
+        </button>
+      )}
+      <Tarjeta>
+        <Titulo icono={CalendarClock} extra={<button onClick={() => irA('movimientos')} className="text-emerald-400 text-xs font-bold shrink-0">Ver todo</button>}>Lo último que anotaste</Titulo>
+        {datos.movimientos.length === 0 ? <p className="text-slate-500 text-sm">Nada todavía. Anota arriba tu primer gasto o ingreso.</p> : (
+          <div className="divide-y divide-slate-800">
+            {datos.movimientos.slice(0, 5).map((m) => <FilaMovimiento key={m.id} m={m} cuentas={nombresCuentas} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} />)}
+          </div>
+        )}
+      </Tarjeta>
+    </div>
+  );
+
+  const encabezado = (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="text-white text-xl font-black flex items-center gap-2"><PiggyBank className="w-5 h-5 text-emerald-400" /> Mis finanzas</h1>
+        <p className="text-slate-400 text-xs truncate">Tu plata y la de la empresa, solo para ti{libro?.rol === 'lector' ? ' · solo lectura' : ''}</p>
+      </div>
+      {!esPC && (
+        <button onClick={() => irA(pestana)} className="relative h-11 px-4 rounded-full bg-slate-900 border border-slate-700 text-white text-sm font-bold flex items-center gap-2 shrink-0" aria-label="Abrir el resumen">
+          <LayoutDashboard className="w-4 h-4 text-emerald-400" /> Resumen
+          {alertas > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{alertas}</span>}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 pb-28">
+      {cargando ? (
+        <div className="flex justify-center py-24"><Loader2 className="w-6 h-6 text-emerald-400 animate-spin" /></div>
+      ) : esPC ? (
+        // En el PC todo a la vista: anotar a la izquierda y el resumen a la derecha.
+        <div className="px-6 pt-6 max-w-7xl mx-auto space-y-4">
+          {encabezado}
+          <div className="grid grid-cols-[minmax(360px,420px)_1fr] gap-6 items-start">
+            <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto no-scrollbar pb-4">{inicio}</div>
+            <div className="space-y-3 min-w-0">
+              {selectorMes}
+              {botonesPestana}
+              {contenidoResumen}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="px-4 pt-5 space-y-3 max-w-xl mx-auto">
+          {encabezado}
+          {inicio}
+        </div>
+      )}
+
+      {/* En el celular el resumen va guardado detrás de un botón y se abre encima. */}
+      {!esPC && resumenAbierto && !cargando && (
+        <div className="fixed inset-0 z-[45] bg-slate-950 overflow-y-auto">
+          <div className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 space-y-3">
+            <div className="flex items-center gap-3">
+              <button onClick={() => setResumenAbierto(false)} className="h-11 px-4 rounded-full bg-emerald-500 text-white text-sm font-bold flex items-center gap-2" aria-label="Volver a anotar">
+                <ArrowLeft className="w-4 h-4" /> Anotar
+              </button>
+              <p className="text-white font-black text-lg">Resumen</p>
+            </div>
+            {selectorMes}
+          </div>
+          <div className="px-4 pt-3 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-3 max-w-xl mx-auto">
+            {botonesPestana}
+            {contenidoResumen}
+          </div>
         </div>
       )}
 

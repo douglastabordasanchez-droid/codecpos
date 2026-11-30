@@ -22,7 +22,7 @@ import {
 } from '../lib/finanzasPersonales';
 
 /** Pantallas con su propia barra de cobro abajo: ahí el botón estorba. */
-const OCULTO_EN = ['/vender', '/login'];
+const OCULTO_EN = ['/vender', '/login', '/finanzas'];
 
 interface Borrador {
   tipo: 'gasto' | 'ingreso';
