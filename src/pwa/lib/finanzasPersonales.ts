@@ -14,7 +14,11 @@ export type RolFinanzas = 'dueno' | 'editor' | 'lector';
 
 export interface LibroFinanzas { id: string; nombre: string; cliente_id: string | null; rol: RolFinanzas }
 export type PropositoCuenta = 'diario' | 'ahorro' | 'recibir' | 'cerrar';
-export interface CuentaFinanzas { id: string; nombre: string; tipo: string; saldo_inicial: number; activa: boolean; proposito?: PropositoCuenta | null }
+export interface CuentaFinanzas {
+  id: string; nombre: string; tipo: string; saldo_inicial: number; activa: boolean; proposito?: PropositoCuenta | null;
+  /** Solo tarjetas de crédito: cupo total, día de corte y día límite de pago. */
+  cupo?: number | null; dia_corte?: number | null; dia_pago?: number | null;
+}
 export interface MovimientoFinanzas {
   id: string;
   fecha: string;
@@ -47,6 +51,8 @@ export interface FijoFinanzas {
   /** Desde qué mes ('YYYY-MM') y hasta cuál; null es siempre. */
   mes_inicio?: string | null;
   hasta_mes?: string | null;
+  /** Primer día del rango de pago (el arriendo del 1 al 5); dia_mes es el último. */
+  dia_desde?: number | null;
   nota?: string | null;
   /** Negocio de Codec POS que paga esta cuota: se le avisa 2 días antes. */
   cliente_id?: string | null;
@@ -70,7 +76,7 @@ export type IconoFinanzas =
   | 'carrito' | 'casa' | 'bombillo' | 'bus' | 'salud' | 'libro' | 'cubiertos' | 'pelicula' | 'camisa' | 'celular'
   | 'familia' | 'enviar' | 'tarjeta' | 'caja' | 'cafe' | 'iglesia' | 'repetir' | 'edificio' | 'maletin' | 'herramienta'
   | 'apreton' | 'banco' | 'personas' | 'servidor' | 'megafono' | 'llave' | 'carro' | 'recibo' | 'camion' | 'billete'
-  | 'mano' | 'regalo' | 'croissant' | 'pastel' | 'dulce' | 'gasolina' | 'cerveza' | 'pastilla' | 'sobre' | 'mensualidad';
+  | 'mano' | 'regalo' | 'croissant' | 'pastel' | 'dulce' | 'gasolina' | 'cerveza' | 'pastilla' | 'sobre' | 'mensualidad' | 'anillo';
 
 export interface Categoria { id: string; nombre: string; icono: IconoFinanzas }
 
@@ -80,6 +86,8 @@ export const CATEGORIA_RETIRO = 'retiro_empresa';
 export const CATEGORIA_DIEZMO = 'diezmo';
 /** Tinto, mecato, postres: lo pequeño que se va sin sentirlo. */
 export const CATEGORIA_HORMIGA = 'hormiga';
+/** Todo lo de la boda: ropa, comida, salón, anillos. */
+export const CATEGORIA_MATRIMONIO = 'matrimonio';
 
 export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>> = {
   personal: {
@@ -98,6 +106,7 @@ export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>
       { id: 'entretenimiento', nombre: 'Entretenimiento', icono: 'pelicula' },
       { id: 'ropa', nombre: 'Ropa y cuidado', icono: 'camisa' },
       { id: 'regalos', nombre: 'Regalos', icono: 'regalo' },
+      { id: CATEGORIA_MATRIMONIO, nombre: 'Matrimonio', icono: 'anillo' },
       { id: 'educacion', nombre: 'Educación', icono: 'libro' },
       { id: 'envios', nombre: 'Plata que envié', icono: 'enviar' },
       { id: 'deudas', nombre: 'Pago de deudas', icono: 'tarjeta' },
@@ -408,8 +417,12 @@ export interface LineaPlan {
   hecho: boolean;
   /** Día del mes en que toca (ajustado a meses cortos). */
   dia: number;
-  /** Días que faltan (negativo: ya pasó). 99 si el mes es futuro. */
+  /** Primer día del rango de pago (igual a dia si no hay rango). */
+  desde: number;
+  /** Días que faltan para el último día (negativo: ya pasó). 99 si el mes es futuro. */
   faltan: number;
+  /** Hoy está dentro del rango de pago. */
+  enRango: boolean;
   vencido: boolean;
 }
 
@@ -438,9 +451,11 @@ export function planDelMes(datos: Pick<DatosFinanzas, 'fijos' | 'movimientos' | 
     const ligados = datos.movimientos.filter((m) => m.fijo_id === fijo.id && claveMes(m.fecha) === mes);
     const real = ligados.reduce((a, m) => a + Number(m.monto), 0);
     const dia = Math.min(fijo.dia_mes, ultimo);
+    const desde = Math.min(fijo.dia_desde ?? dia, dia);
     const faltan = mes === actual ? dia - hoy.getDate() : mes < actual ? -99 : 99;
     const hecho = ligados.length > 0;
-    return { fijo, esperado: Number(fijo.monto), real, hecho, dia, faltan, vencido: !hecho && faltan < 0 };
+    const enRango = mes === actual && hoy.getDate() >= desde && hoy.getDate() <= dia;
+    return { fijo, esperado: Number(fijo.monto), real, hecho, dia, desde, faltan, enRango, vencido: !hecho && faltan < 0 };
   }).sort((a, b) => Number(a.hecho) - Number(b.hecho) || a.dia - b.dia);
   const ingresos = lineas.filter((l) => (l.fijo.tipo ?? 'gasto') === 'ingreso');
   const gastos = lineas.filter((l) => (l.fijo.tipo ?? 'gasto') === 'gasto');
@@ -522,6 +537,114 @@ export function proyeccionCierre(saldoHoy: number, plan: PlanDelMes, diezmo: Die
   };
 }
 
+// ── Tarjetas de crédito ───────────────────────────────────────────────────
+
+export const esTarjeta = (c: Pick<CuentaFinanzas, 'tipo'>) => c.tipo === 'tarjeta';
+
+/** Uso sano del cupo: por debajo de esto el historial crediticio mejora. */
+export const USO_SANO_TARJETA = 30;
+
+export interface EstadoTarjeta {
+  cuenta: CuentaFinanzas;
+  /** Lo que se debe hoy (positivo). */
+  deuda: number;
+  cupo: number;
+  disponible: number;
+  /** % del cupo usado. */
+  uso: number;
+  /** Hasta cuánto puedes deber sin pasar del uso sano. */
+  topeSano: number;
+  /** Próximo corte y próximo pago ('YYYY-MM-DD') y días que faltan. */
+  corte: string | null; diasCorte: number | null;
+  pago: string | null; diasPago: number | null;
+  /** Compras con la tarjeta desde el último corte (van al próximo extracto). */
+  desdeCorte: number;
+}
+
+const isoDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Ese día del mes (y, m), ajustado a meses cortos. */
+const diaEnMes = (dia: number, y: number, m: number) => new Date(y, m, Math.min(dia, new Date(y, m + 1, 0).getDate()));
+
+/** Próxima fecha, desde `desde` incluido, que cae en ese día del mes. */
+function proximoDia(dia: number, desde: Date): Date {
+  const base = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
+  const este = diaEnMes(dia, base.getFullYear(), base.getMonth());
+  return este >= base ? este : diaEnMes(dia, base.getFullYear(), base.getMonth() + 1);
+}
+
+export function estadoTarjeta(cuenta: CuentaFinanzas, saldo: number, movimientos: MovimientoFinanzas[], hoy = new Date()): EstadoTarjeta {
+  const deuda = Math.max(0, -saldo);
+  const cupo = Number(cuenta.cupo) || 0;
+  const base = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const dias = (d: Date) => Math.round((d.getTime() - base.getTime()) / 86_400_000);
+  const corte = cuenta.dia_corte ? proximoDia(cuenta.dia_corte, base) : null;
+  const ultimoCorte = corte && cuenta.dia_corte ? diaEnMes(cuenta.dia_corte, corte.getFullYear(), corte.getMonth() - 1) : null;
+  // El día de pago que cobra el último corte: el primero después de ese corte.
+  // Si ya pasó, el que cobra el corte que viene.
+  let pago: Date | null = null;
+  if (cuenta.dia_pago) {
+    pago = ultimoCorte ? proximoDia(cuenta.dia_pago, new Date(ultimoCorte.getTime() + 86_400_000)) : proximoDia(cuenta.dia_pago, base);
+    if (pago < base && corte) pago = proximoDia(cuenta.dia_pago, new Date(corte.getTime() + 86_400_000));
+  }
+  const desde = ultimoCorte ? isoDia(ultimoCorte) : '';
+  const desdeCorte = ultimoCorte
+    ? movimientos.filter((m) => m.cuenta_id === cuenta.id && m.tipo === 'gasto' && m.fecha > desde).reduce((a, m) => a + Number(m.monto), 0)
+    : 0;
+  return {
+    cuenta, deuda, cupo, disponible: Math.max(0, cupo - deuda),
+    uso: cupo > 0 ? (deuda / cupo) * 100 : 0,
+    topeSano: Math.round((cupo * USO_SANO_TARJETA) / 100),
+    corte: corte ? isoDia(corte) : null, diasCorte: corte ? dias(corte) : null,
+    pago: pago ? isoDia(pago) : null, diasPago: pago ? dias(pago) : null,
+    desdeCorte,
+  };
+}
+
+/** Consejos de una tarjeta: pagar el total a tiempo, no pasar del 30 % y comprar justo después del corte. */
+export function consejosTarjeta(t: EstadoTarjeta, plataDisponible: number): Consejo[] {
+  const c: Consejo[] = [];
+  const n = t.cuenta.nombre;
+  const id = t.cuenta.id;
+  const dia = (iso: string | null) => (iso ? Number(iso.slice(8)) : 0);
+  if (t.deuda > 0 && t.diasPago != null && t.diasPago <= 5) {
+    c.push({ id: `tc-pago-${id}`, nivel: 'alerta', titulo: `Paga ${pesosCortos(t.deuda)} de ${n} ${t.diasPago === 0 ? 'hoy' : `antes del día ${dia(t.pago)}`}`, texto: 'Paga el total, no el mínimo: así no te cobran intereses. Hazlo con «Entre mis cuentas» desde Nequi o Global66.', accion: { tipo: 'ahorrar', etiqueta: 'Pagar' } });
+  }
+  if (t.cupo > 0 && t.uso > USO_SANO_TARJETA) {
+    c.push({ id: `tc-uso-${id}`, nivel: t.uso >= 70 ? 'alerta' : 'aviso', titulo: `Usas el ${Math.round(t.uso)} % del cupo de ${n}`, texto: `Lo sano es deber menos de ${pesosCortos(t.topeSano)} (el ${USO_SANO_TARJETA} %). Abona ${pesosCortos(t.deuda - t.topeSano)} y frena las compras con ella hasta el próximo pago.` });
+  }
+  if (t.deuda > 0 && t.deuda > plataDisponible) {
+    c.push({ id: `tc-cubre-${id}`, nivel: 'alerta', titulo: `Debes en ${n} más de lo que tienes`, texto: `Debes ${pesosCortos(t.deuda)} y en tus cuentas hay ${pesosCortos(Math.max(0, plataDisponible))}. No la uses más hasta que entre plata.` });
+  }
+  if (t.diasCorte != null && t.diasCorte <= 3) {
+    const siguiente = t.corte ? new Date(`${t.corte}T12:00:00`) : null;
+    if (siguiente) siguiente.setDate(siguiente.getDate() + 1);
+    c.push({ id: `tc-corte-${id}`, nivel: 'idea', titulo: `El corte de ${n} es ${t.diasCorte === 0 ? 'hoy' : `en ${t.diasCorte} días`}`, texto: `Si tienes una compra grande, hazla desde el día ${siguiente ? siguiente.getDate() : ''}: entra al otro extracto y tienes más tiempo para pagarla sin intereses.` });
+  }
+  if (t.cupo > 0 && t.uso <= USO_SANO_TARJETA) {
+    const margen = Math.max(0, t.topeSano - t.deuda);
+    c.push({ id: `tc-bien-${id}`, nivel: 'bien', titulo: `${n}: puedes usar ${pesosCortos(margen)} sin pasarte del ${USO_SANO_TARJETA} %`, texto: 'Compra a 1 cuota (sin intereses) y solo lo que alcances a pagar completo el día de pago.' });
+  }
+  return c;
+}
+
+/** Consejos del matrimonio: ponerle tope y no cargarlo todo a la tarjeta. */
+function consejosMatrimonio(datos: DatosFinanzas, mes: string, tarjetas: EstadoTarjeta[]): Consejo[] {
+  const c: Consejo[] = [];
+  const delMes = datos.movimientos.filter((m) => claveMes(m.fecha) === mes && m.tipo === 'gasto' && m.categoria === CATEGORIA_MATRIMONIO);
+  const total = delMes.reduce((a, m) => a + Number(m.monto), 0);
+  const conTarjeta = delMes.filter((m) => tarjetas.some((t) => t.cuenta.id === m.cuenta_id)).reduce((a, m) => a + Number(m.monto), 0);
+  const meta = datos.metas.find((x) => /matrimonio|boda/i.test(x.nombre));
+  const tope = datos.presupuestos.find((p) => p.ambito === 'personal' && p.categoria === CATEGORIA_MATRIMONIO);
+  if (!meta && !tope) {
+    c.push({ id: 'boda-plan', nivel: 'idea', titulo: 'Ponle un tope al matrimonio', texto: 'Crea una meta «Matrimonio» con lo que falta (ropa, comida, salón) y la fecha. Así sabes cuánto apartar cada mes y no se va todo a la tarjeta.', accion: { tipo: 'meta', etiqueta: 'Crear meta' } });
+  }
+  if (total > 0 && conTarjeta / total > 0.5) {
+    c.push({ id: 'boda-tarjeta', nivel: 'aviso', titulo: 'Más de la mitad del matrimonio va en tarjeta', texto: `Van ${pesosCortos(conTarjeta)} de ${pesosCortos(total)} con tarjeta este mes. Paga con Nequi o efectivo lo que puedas y deja la tarjeta para lo que no admite otro medio.` });
+  }
+  return c;
+}
+
 // ── Asesor: consejos y recordatorios del mes, con reglas ─────────────────
 
 export interface Consejo {
@@ -563,6 +686,7 @@ export function asesor(
     }
     for (const l of plan.gastos.filter((x) => !x.hecho)) {
       if (l.vencido) c.push({ id: `pago-${l.fijo.id}`, nivel: 'alerta', titulo: `${l.fijo.nombre} venció el día ${l.dia}`, texto: `Esperado ${pesosCortos(l.esperado)}. Si ya lo pagaste, anótalo con el valor real.`, accion: { tipo: 'pagar', etiqueta: 'Pagar', fijoId: l.fijo.id } });
+      else if (l.enRango && l.desde < l.dia) c.push({ id: `pago-${l.fijo.id}`, nivel: 'aviso', titulo: `${l.fijo.nombre}: ${l.faltan === 0 ? 'hoy es el último día' : `tienes hasta el día ${l.dia}`}`, texto: `Se paga del ${l.desde} al ${l.dia}, más o menos ${pesosCortos(l.esperado)}.`, accion: { tipo: 'pagar', etiqueta: 'Pagar', fijoId: l.fijo.id } });
       else if (l.faltan <= 2) c.push({ id: `pago-${l.fijo.id}`, nivel: 'aviso', titulo: `${l.fijo.nombre} ${l.faltan === 0 ? 'se paga hoy' : `se paga en ${l.faltan} días`}`, texto: `Más o menos ${pesosCortos(l.esperado)}.`, accion: { tipo: 'pagar', etiqueta: 'Pagar', fijoId: l.fijo.id } });
     }
   }
@@ -595,8 +719,16 @@ export function asesor(
     c.push({ id: '5050', nivel: 'aviso', titulo: 'Estás retirando sin que la empresa deje utilidad', texto: `Llevas ${pesosCortos(reparto.retirado)} retirados. Mientras arranca es normal, pero anota cuánto le prestas a tu bolsillo.` });
   }
 
-  // Cuentas: ahorro, recibir y la que se va a cerrar.
+  // Tarjetas de crédito y matrimonio.
   const activas = datos.cuentas.filter((x) => x.activa);
+  const tarjetas = activas.filter(esTarjeta).map((t) => estadoTarjeta(t, saldos.get(t.id) || 0, datos.movimientos, hoy));
+  const plataDisponible = activas.filter((x) => !esTarjeta(x)).reduce((a, x) => a + (saldos.get(x.id) || 0), 0);
+  if (esteMes) {
+    for (const t of tarjetas) c.push(...consejosTarjeta(t, plataDisponible));
+    c.push(...consejosMatrimonio(datos, mes, tarjetas));
+  }
+
+  // Cuentas: ahorro, recibir y la que se va a cerrar.
   const ahorro = activas.find((x) => x.proposito === 'ahorro' || x.tipo === 'ahorro');
   if (esteMes && ahorro && entro > 0) {
     const alAhorro = delMes.filter((m) => m.tipo === 'transferencia' && m.cuenta_destino_id === ahorro.id).reduce((a, m) => a + Number(m.monto), 0);
@@ -655,7 +787,7 @@ export async function cargarDatos(libroId: string): Promise<DatosFinanzas> {
   const num = <T extends Record<string, any>>(l: T[], campos: string[]) =>
     l.map((x) => { const y: any = { ...x }; for (const k of campos) if (y[k] != null) y[k] = Number(y[k]); return y as T; });
   return {
-    cuentas: num(cuentas, ['saldo_inicial']).reverse(),
+    cuentas: num(cuentas, ['saldo_inicial', 'cupo']).reverse(),
     movimientos: num(movimientos, ['monto']),
     presupuestos: num(presupuestos, ['monto_mensual']),
     metas: num(metas, ['objetivo', 'ahorrado']),

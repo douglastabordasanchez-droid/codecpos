@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   saldosPorCuenta, resumenDelMes, usoPresupuestos, estadoDeuda, estadoFijos, utilidadEmpresa, cuotaMensualMeta,
-  moverMes, rangoMes, retirosDelMes, mesCompleto, fijoAplica, planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, type FijoFinanzas, CATEGORIA_RETIRO, type MovimientoFinanzas,
+  moverMes, rangoMes, retirosDelMes, mesCompleto, fijoAplica, planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, estadoTarjeta, consejosTarjeta, type FijoFinanzas, CATEGORIA_RETIRO, type MovimientoFinanzas,
 } from './finanzasPersonales';
 
 const mov = (p: Partial<MovimientoFinanzas>): MovimientoFinanzas => ({
@@ -167,5 +167,30 @@ describe('finanzas personales', () => {
     expect(ids).toContain('sin-anotar');
     expect(ids).toContain('cerrar-bbva');
     expect(c[0].nivel).toBe('alerta');
+  });
+  it('rango de días: el arriendo del 1 al 5 avisa dentro del rango y vence después', () => {
+    const arriendo = { id: 'a', nombre: 'Arriendo', ambito: 'personal', categoria: 'vivienda', monto: 1080000, dia_mes: 5, dia_desde: 1, cuenta_id: null, activo: true, tipo: 'gasto' } as FijoFinanzas;
+    const dentro = planDelMes({ fijos: [arriendo], movimientos: [], presupuestos: [] }, '2026-12', new Date(2026, 11, 3));
+    expect(dentro.gastos[0]).toMatchObject({ desde: 1, dia: 5, enRango: true, vencido: false, faltan: 2 });
+    const despues = planDelMes({ fijos: [arriendo], movimientos: [], presupuestos: [] }, '2026-12', new Date(2026, 11, 6));
+    expect(despues.gastos[0].vencido).toBe(true);
+  });
+
+  it('tarjeta: deuda, uso del cupo, corte y pago', () => {
+    const nu = { id: 't', nombre: 'Tarjeta Nu', tipo: 'tarjeta', saldo_inicial: -61874, activa: true, cupo: 700000, dia_corte: 17, dia_pago: 27 };
+    const hoy = new Date(2026, 10, 30);
+    const t = estadoTarjeta(nu, -61874, [mov({ tipo: 'gasto', monto: 50000, cuenta_id: 't', fecha: '2026-11-20' }), mov({ tipo: 'gasto', monto: 9, cuenta_id: 't', fecha: '2026-11-10' })], hoy);
+    expect(t.deuda).toBe(61874);
+    expect(t.disponible).toBe(638126);
+    expect(t.topeSano).toBe(210000);
+    expect(t.corte).toBe('2026-12-17');
+    expect(t.diasCorte).toBe(17);
+    expect(t.pago).toBe('2026-12-27');
+    expect(t.desdeCorte).toBe(50000);
+    const ok = consejosTarjeta(t, 877894).map((c) => c.id);
+    expect(ok).toContain('tc-bien-t');
+    expect(ok).not.toContain('tc-uso-t');
+    const alto = consejosTarjeta(estadoTarjeta(nu, -400000, [], new Date(2026, 11, 24)), 100000).map((c) => c.id);
+    expect(alto).toEqual(expect.arrayContaining(['tc-pago-t', 'tc-uso-t', 'tc-cubre-t']));
   });
 });

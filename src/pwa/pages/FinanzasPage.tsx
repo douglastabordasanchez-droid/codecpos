@@ -1,5 +1,5 @@
 /**
- * Mis finanzas, web y celular (migraciones 0171, 0173 y 0174).
+ * Mis finanzas, web y celular (migraciones 0171, 0173, 0174 y 0175).
  *
  * Libro privado del dueño con sus finanzas personales y las de la empresa.
  * Cada mes es un libro aparte que arranca en $0; el plan del mes pone lo
@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import {
   ChevronLeft, ChevronRight, Plus, X, Loader2, Trash2, PiggyBank, Building2, User, Target, HandCoins, CalendarClock, Users,
   Landmark, ArrowDownRight, ArrowUpRight, Smartphone, Inbox, Check, TriangleAlert, BellRing, Lightbulb, CircleCheck, Church,
-  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot,
+  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot, CreditCard,
 } from 'lucide-react';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
 import { money } from '../lib/nubeConsultas';
@@ -25,7 +25,7 @@ import {
   CATEGORIAS, CATEGORIA_RETIRO, CATEGORIA_DIEZMO, categoriaDe, mesActual, moverMes, nombreMes, rangoMes, claveMes,
   saldosPorCuenta, resumenDelMes, mesCompleto, estadoDeuda, utilidadEmpresa, cuotaMensualMeta,
   planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, EVENTO_FINANZAS, tokenAvisos,
-  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso,
+  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso, estadoTarjeta, esTarjeta, USO_SANO_TARJETA,
   type Ambito, type TipoMovimiento, type LibroFinanzas, type DatosFinanzas, type MovimientoFinanzas, type CuentaFinanzas,
   type DeudaFinanzas, type FijoFinanzas, type MetaFinanzas, type PersonaFinanzas, type RolFinanzas, type Consejo, type LineaPlan,
   type PropositoCuenta,
@@ -675,10 +675,10 @@ export default function FinanzasPage() {
                 <div className="divide-y divide-slate-800">
                   {datos.cuentas.filter((c) => c.activa).map((c) => (
                     <button key={c.id} onClick={() => puedeEditar && setHoja({ tipo: 'cuenta', cuenta: c })} className="w-full flex items-center gap-3 py-2.5 text-left">
-                      <IconoFinanzas icono={c.proposito === 'ahorro' ? 'mano' : c.tipo === 'efectivo' ? 'billete' : c.proposito === 'recibir' ? 'mensualidad' : 'banco'} tono={c.proposito === 'cerrar' ? 'gasto' : 'neutro'} />
+                      <IconoFinanzas icono={esTarjeta(c) ? 'tarjeta' : c.proposito === 'ahorro' ? 'mano' : c.tipo === 'efectivo' ? 'billete' : c.proposito === 'recibir' ? 'mensualidad' : 'banco'} tono={c.proposito === 'cerrar' ? 'gasto' : 'neutro'} />
                       <span className="flex-1 min-w-0">
                         <span className="block text-white text-sm font-semibold truncate">{c.nombre}</span>
-                        <span className={`block text-[11px] ${c.proposito === 'cerrar' ? 'text-rose-400' : 'text-slate-500'}`}>{nombreProposito(c.proposito) || c.tipo}</span>
+                        <span className={`block text-[11px] ${c.proposito === 'cerrar' ? 'text-rose-400' : 'text-slate-500'}`}>{esTarjeta(c) ? 'Tarjeta de crédito' : nombreProposito(c.proposito) || c.tipo}</span>
                       </span>
                       <span className={`font-black text-sm ${(saldos.get(c.id) || 0) < 0 ? 'text-rose-400' : 'text-white'}`}>{money(saldos.get(c.id) || 0)}</span>
                       {puedeEditar && <Pencil className="w-3.5 h-3.5 text-slate-600" />}
@@ -686,6 +686,7 @@ export default function FinanzasPage() {
                   ))}
                 </div>
               </Tarjeta>
+              {datos.cuentas.filter((c) => c.activa && esTarjeta(c)).map((c) => <EstadoTarjetaCard key={c.id} t={estadoTarjeta(c, saldos.get(c.id) || 0, datos.movimientos)} />)}
               {puedeEditar && (
                 <div className="grid grid-cols-2 gap-2">
                   <BotonAgregar texto="Nueva cuenta" onClick={() => setHoja({ tipo: 'cuenta' })} />
@@ -760,6 +761,30 @@ function Resumen({ titulo, esperado, real, color }: { titulo: string; esperado: 
   );
 }
 
+function EstadoTarjetaCard({ t }: { t: ReturnType<typeof estadoTarjeta> }) {
+  const color = t.uso > 70 ? 'bg-rose-500' : t.uso > USO_SANO_TARJETA ? 'bg-amber-500' : 'bg-emerald-500';
+  const fecha = (iso: string | null, d: number | null) => (iso ? `${Number(iso.slice(8))} de ${nombreMes(iso.slice(0, 7)).toLowerCase().split(' ')[0]}${d != null ? ` (${d === 0 ? 'hoy' : `en ${d} días`})` : ''}` : 'sin poner');
+  return (
+    <Tarjeta>
+      <Titulo icono={CreditCard} extra={<span className="text-rose-300 font-black shrink-0">{money(t.deuda)}</span>}>{t.cuenta.nombre}</Titulo>
+      {t.cupo > 0 && (
+        <>
+          <div className="relative">
+            <Barra porcentaje={t.uso} color={color} />
+            <span className="absolute top-0 h-full w-0.5 bg-white/60" style={{ left: `${USO_SANO_TARJETA}%` }} />
+          </div>
+          <p className="text-slate-400 text-xs mt-1.5">Usas el {Math.round(t.uso)} % de {money(t.cupo)} · disponibles {money(t.disponible)} · lo sano es deber menos de {money(t.topeSano)}</p>
+        </>
+      )}
+      <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
+        <div className="rounded-xl bg-slate-950/60 p-2.5"><p className="text-slate-500">Próximo corte</p><p className="text-white font-bold">{fecha(t.corte, t.diasCorte)}</p></div>
+        <div className="rounded-xl bg-slate-950/60 p-2.5"><p className="text-slate-500">Pagar hasta</p><p className="text-white font-bold">{fecha(t.pago, t.diasPago)}</p></div>
+      </div>
+      {t.desdeCorte > 0 && <p className="text-slate-500 text-xs mt-2">Desde el último corte llevas {money(t.desdeCorte)} en compras: van al próximo extracto.</p>}
+    </Tarjeta>
+  );
+}
+
 function LineaDelPlan({ l, puedeEditar, onEditar, onRegistrar }: { l: LineaPlan; puedeEditar: boolean; onEditar: () => void; onRegistrar: () => void }) {
   const esIngreso = l.fijo.tipo === 'ingreso';
   const cat = categoriaDe(l.fijo.ambito, esIngreso ? 'ingreso' : 'gasto', l.fijo.categoria);
@@ -771,7 +796,7 @@ function LineaDelPlan({ l, puedeEditar, onEditar, onRegistrar }: { l: LineaPlan;
         <span className="min-w-0">
           <span className="block text-white text-sm font-semibold truncate">{l.fijo.nombre}</span>
           <span className={`block text-[11px] truncate ${l.vencido ? 'text-rose-400' : 'text-slate-500'}`}>
-            Día {l.dia}{(l.fijo.cada_meses ?? 1) > 1 ? ` · cada ${l.fijo.cada_meses} meses` : ''}{l.fijo.hasta_mes ? ` · hasta ${nombreMes(l.fijo.hasta_mes).toLowerCase()}` : ''}
+            {l.desde < l.dia ? `Del ${l.desde} al ${l.dia}` : `Día ${l.dia}`}{(l.fijo.cada_meses ?? 1) > 1 ? ` · cada ${l.fijo.cada_meses} meses` : ''}{l.fijo.hasta_mes ? ` · hasta ${nombreMes(l.fijo.hasta_mes).toLowerCase()}` : ''}
             {l.fijo.avisar_cliente ? ' · le avisamos' : ''}{l.vencido ? ' · ya pasó' : ''}{l.fijo.nota ? ` · ${l.fijo.nota}` : ''}
           </span>
         </span>
@@ -991,6 +1016,7 @@ function FormFijo({ libroId, fijo, tipoNuevo, datos, mes, onCerrar, ejecutar }: 
   const [categoria, setCategoria] = useState(fijo?.categoria ?? (inicialTipo === 'ingreso' ? 'mensualidades' : 'vivienda'));
   const [monto, setMonto] = useState(fijo?.monto ?? 0);
   const [dia, setDia] = useState(fijo?.dia_mes ?? 1);
+  const [desde, setDesde] = useState<number | null>(fijo?.dia_desde ?? null);
   const [cada, setCada] = useState(fijo?.cada_meses ?? 1);
   const [hasta, setHasta] = useState(fijo?.hasta_mes ?? '');
   const [cuenta, setCuenta] = useState(fijo?.cuenta_id ?? '');
@@ -1006,7 +1032,10 @@ function FormFijo({ libroId, fijo, tipoNuevo, datos, mes, onCerrar, ejecutar }: 
       <Campo label="Nombre"><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder={tipo === 'ingreso' ? 'Ej: cuota de Papotas' : 'Ej: arriendo, luz, internet'} className={claseInput} autoFocus={!fijo} /></Campo>
       <Campo label="Valor promedio"><InputDinero valor={monto} onCambio={setMonto} /></Campo>
       <div className="grid grid-cols-2 gap-3">
-        <Campo label="Día del mes"><input inputMode="numeric" value={dia} onChange={(e) => setDia(Math.min(31, Math.max(1, soloNumero(e.target.value) || 1)))} className={claseInput} /></Campo>
+        <Campo label="Desde el día (opcional)"><input inputMode="numeric" value={desde ?? ''} placeholder="Ej: 1" onChange={(e) => { const n = soloNumero(e.target.value); setDesde(n ? Math.min(31, n) : null); }} className={claseInput} /></Campo>
+        <Campo label={desde ? 'Hasta el día' : 'Día del mes'}><input inputMode="numeric" value={dia} onChange={(e) => setDia(Math.min(31, Math.max(1, soloNumero(e.target.value) || 1)))} className={claseInput} /></Campo>
+      </div>
+      <div className="grid grid-cols-1 gap-3">
         <Campo label="Cada cuánto">
           <select value={cada} onChange={(e) => setCada(Number(e.target.value))} className={claseInput}>
             {[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{n === 1 ? 'Cada mes' : `Cada ${n} meses`}</option>)}
@@ -1029,7 +1058,7 @@ function FormFijo({ libroId, fijo, tipoNuevo, datos, mes, onCerrar, ejecutar }: 
         {fijo && <BotonBorrar texto="Quitar" onBorrar={() => ejecutar(() => fuente().guardar('finanzas_fijos', libroId, { id: fijo.id, activo: false }), 'Quitado del plan')} />}
         <BotonGuardar onClick={() => (!nombre.trim() || monto <= 0) ? void toast.error('Escribe el nombre y el valor') :
           ejecutar(() => fuente().guardar('finanzas_fijos', libroId, {
-            ...(fijo ? { id: fijo.id } : {}), tipo, nombre: nombre.trim(), ambito, categoria, monto, dia_mes: dia, cuenta_id: cuenta || null,
+            ...(fijo ? { id: fijo.id } : {}), tipo, nombre: nombre.trim(), ambito, categoria, monto, dia_mes: Math.max(dia, desde ?? 1), dia_desde: desde && desde < dia ? desde : null, cuenta_id: cuenta || null,
             cada_meses: cada, mes_inicio: fijo?.mes_inicio ?? (cada > 1 ? mes : null), hasta_mes: hasta || null, nota: nota.trim() || null,
           }), fijo ? 'Plan actualizado' : 'Agregado al plan')} />
       </div>
@@ -1042,6 +1071,14 @@ function FormCuenta({ libroId, cuenta, saldoHoy, onCerrar, ejecutar }: { libroId
   const [tipo, setTipo] = useState(cuenta?.tipo ?? 'banco');
   const [proposito, setProposito] = useState<PropositoCuenta>(cuenta?.proposito ?? 'diario');
   const [saldo, setSaldo] = useState(cuenta ? saldoHoy : 0);
+  const [cupo, setCupo] = useState(Number(cuenta?.cupo) || 0);
+  const [corte, setCorte] = useState<number | null>(cuenta?.dia_corte ?? null);
+  const [pago, setPago] = useState<number | null>(cuenta?.dia_pago ?? null);
+  const tarjeta = tipo === 'tarjeta';
+  const dia = (v: string) => { const n = soloNumero(v); return n ? Math.min(31, n) : null; };
+  // En una tarjeta el saldo es lo que debes: se guarda en negativo.
+  const saldoFinal = tarjeta ? -Math.abs(saldo) : saldo;
+  const extra = tarjeta ? { cupo, dia_corte: corte, dia_pago: pago } : { cupo: null, dia_corte: null, dia_pago: null };
   return (
     <Hoja titulo={cuenta ? cuenta.nombre : 'Nueva cuenta'} onCerrar={onCerrar}>
       <Campo label="Nombre"><input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej: Nu Bank, Global66, Daviplata" className={claseInput} autoFocus={!cuenta} /></Campo>
@@ -1058,14 +1095,26 @@ function FormCuenta({ libroId, cuenta, saldoHoy, onCerrar, ejecutar }: { libroId
           ))}
         </div>
       </Campo>
-      <Campo label="¿Cuánto tiene hoy?"><InputDinero valor={saldo} onCambio={setSaldo} /></Campo>
+      {tarjeta ? (
+        <>
+          <Campo label="Cupo total"><InputDinero valor={cupo} onCambio={setCupo} /></Campo>
+          <Campo label="¿Cuánto debes hoy?"><InputDinero valor={Math.abs(saldo)} onCambio={setSaldo} /></Campo>
+          <div className="grid grid-cols-2 gap-3">
+            <Campo label="Día de corte"><input inputMode="numeric" value={corte ?? ''} placeholder="Ej: 17" onChange={(e) => setCorte(dia(e.target.value))} className={claseInput} /></Campo>
+            <Campo label="Día límite de pago"><input inputMode="numeric" value={pago ?? ''} placeholder="Mira tu extracto" onChange={(e) => setPago(dia(e.target.value))} className={claseInput} /></Campo>
+          </div>
+          <p className="text-slate-500 text-xs">Las compras con la tarjeta las anotas como gasto en esta cuenta; el pago, con «Entre mis cuentas» hacia ella.</p>
+        </>
+      ) : (
+        <Campo label="¿Cuánto tiene hoy?"><InputDinero valor={saldo} onCambio={setSaldo} /></Campo>
+      )}
       {cuenta && <p className="text-slate-500 text-xs">Si cambias el saldo, se ajusta el punto de partida de la cuenta; tus movimientos no se tocan.</p>}
       <div className="flex gap-2">
         {cuenta && <BotonBorrar texto="Cerrar cuenta" onBorrar={() => ejecutar(() => fuente().guardar('finanzas_cuentas', libroId, { id: cuenta.id, activa: false }), 'Cuenta cerrada')} />}
         <BotonGuardar onClick={() => !nombre.trim() ? void toast.error('Escribe el nombre') :
           ejecutar(() => fuente().guardar('finanzas_cuentas', libroId, cuenta
-            ? { id: cuenta.id, nombre: nombre.trim(), tipo, proposito, saldo_inicial: Number(cuenta.saldo_inicial) + (saldo - saldoHoy) }
-            : { nombre: nombre.trim(), tipo, proposito, saldo_inicial: saldo }), cuenta ? 'Cuenta actualizada' : 'Cuenta creada')} />
+            ? { id: cuenta.id, nombre: nombre.trim(), tipo, proposito, ...extra, saldo_inicial: Number(cuenta.saldo_inicial) + (saldoFinal - saldoHoy) }
+            : { nombre: nombre.trim(), tipo, proposito, ...extra, saldo_inicial: saldoFinal }), cuenta ? 'Cuenta actualizada' : 'Cuenta creada')} />
       </div>
     </Hoja>
   );
