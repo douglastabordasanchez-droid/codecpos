@@ -16,13 +16,13 @@ import { useAccesoFinanzas } from '../hooks/useAccesoFinanzas';
 import { money } from '../lib/nubeConsultas';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
 import {
-  ATAJOS, CATEGORIAS, valorAtajo, recordarValorAtajo, ultimaCuenta, recordarCuenta, avisarCambioFinanzas, EVENTO_FINANZAS,
+  ATAJOS, CATEGORIAS, ultimaCuenta, recordarCuenta, avisarCambioFinanzas, EVENTO_FINANZAS,
   libroParaRegistrar, cuentasDelLibro, anotar, borrar, mesActual,
   type Ambito, type Atajo, type CuentaFinanzas, type LibroFinanzas, type IconoFinanzas as NombreIcono,
 } from '../lib/finanzasPersonales';
 
 /** Pantallas con su propia barra de cobro abajo: ahí el botón estorba. */
-const OCULTO_EN = ['/vender', '/login', '/finanzas'];
+const OCULTO_EN = ['/vender', '/login'];
 
 interface Borrador {
   tipo: 'gasto' | 'ingreso';
@@ -155,7 +155,6 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
                       className="rounded-2xl bg-slate-900 border border-slate-800 py-3 px-1 flex flex-col items-center gap-0.5 active:bg-slate-800">
                       <IconoFinanzas icono={a.icono} tono={a.tipo === 'gasto' ? 'gasto' : 'ingreso'} />
                       <span className="text-white text-[11px] font-semibold mt-1.5">{a.nombre}</span>
-                      <span className="text-slate-500 text-[10px]">{money(valorAtajo(a))}</span>
                     </button>
                   ))}
                 </div>
@@ -190,8 +189,8 @@ const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'borrar
 function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: {
   borrador: Borrador; libroId: string; empleadoId: string; cuentas: CuentaFinanzas[]; onVolver: () => void; onListo: () => void;
 }) {
-  const atajo = ATAJOS.find((a) => a.id === borrador.atajo);
-  const [valor, setValor] = useState(atajo ? valorAtajo(atajo) : 0);
+  // Sin valor sugerido: siempre se escribe lo que de verdad costó.
+  const [valor, setValor] = useState(0);
   const [tocado, setTocado] = useState(false);
   const [categoria, setCategoria] = useState(borrador.categoria);
   const [ambito, setAmbito] = useState<Ambito>('personal');
@@ -210,7 +209,7 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
   }, [cuentas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const teclear = (t: string) => {
-    // La primera tecla reemplaza el valor sugerido del atajo.
+    // Se escribe desde cero.
     const base = tocado ? valor : 0;
     setTocado(true);
     if (t === 'borrar') { setValor(Math.floor(base / 10)); return; }
@@ -232,7 +231,6 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
         tipo: borrador.tipo, ambito, categoria: categoriaFinal, monto: valor, fecha: hoyISO(),
         cuenta_id: cuenta || null, descripcion, origen: 'rapido', creado_por: empleadoId,
       });
-      if (borrador.atajo) recordarValorAtajo(borrador.atajo, valor);
       if (cuenta) recordarCuenta(cuenta);
       avisarCambioFinanzas();
       toast.success(`${descripcion || borrador.titulo} · ${money(valor)}`, {
@@ -262,7 +260,7 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
         </div>
       </div>
 
-      <p className={`text-center text-4xl font-black py-2 ${borrador.tipo === 'gasto' ? 'text-rose-400' : 'text-emerald-400'} ${tocado || !atajo ? '' : 'opacity-60'}`}>
+      <p className={`text-center text-4xl font-black py-2 ${borrador.tipo === 'gasto' ? 'text-rose-400' : 'text-emerald-400'} `}>
         {money(valor)}
       </p>
 
