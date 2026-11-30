@@ -251,7 +251,8 @@ class PagoNotificationListenerService : NotificationListenerService() {
             ClasificadorAviso.hablaDeDinero(texto) -> Prefs.OTROS_BANCOS
             else -> return
         }
-        val textoFinal = if (entidadFinal == Prefs.OTROS_BANCOS) "${nombreApp(paquete)} | $texto" else texto
+        // Siempre con el nombre de la app («Nu | …», «Global66 | …»): así el servidor lo pone en esa cuenta.
+        val textoFinal = if (esSms) texto else "${nombreApp(paquete)} | $texto"
         val hora = sbn.notification.`when`.takeIf { it > 0 } ?: sbn.postTime
         val huella = "${sbn.key}|$hora|${textoFinal.hashCode()}"
         val repetido = synchronized(vistosFinanzas) {

@@ -13,7 +13,8 @@ export type TipoMovimiento = 'ingreso' | 'gasto' | 'transferencia';
 export type RolFinanzas = 'dueno' | 'editor' | 'lector';
 
 export interface LibroFinanzas { id: string; nombre: string; cliente_id: string | null; rol: RolFinanzas }
-export interface CuentaFinanzas { id: string; nombre: string; tipo: string; saldo_inicial: number; activa: boolean }
+export type PropositoCuenta = 'diario' | 'ahorro' | 'recibir' | 'cerrar';
+export interface CuentaFinanzas { id: string; nombre: string; tipo: string; saldo_inicial: number; activa: boolean; proposito?: PropositoCuenta | null }
 export interface MovimientoFinanzas {
   id: string;
   fecha: string;
@@ -39,6 +40,17 @@ export interface DeudaFinanzas {
 }
 export interface FijoFinanzas {
   id: string; nombre: string; ambito: Ambito; categoria: string; monto: number; dia_mes: number; cuenta_id: string | null; activo: boolean;
+  /** gasto (arriendo, luz) o ingreso esperado (la cuota de un cliente). */
+  tipo?: 'gasto' | 'ingreso';
+  /** Cada cuántos meses llega (el agua cada 2). */
+  cada_meses?: number;
+  /** Desde qué mes ('YYYY-MM') y hasta cuál; null es siempre. */
+  mes_inicio?: string | null;
+  hasta_mes?: string | null;
+  nota?: string | null;
+  /** Negocio de Codec POS que paga esta cuota: se le avisa 2 días antes. */
+  cliente_id?: string | null;
+  avisar_cliente?: boolean;
 }
 export interface PersonaFinanzas { empleado_id: string; nombre: string; usuario: string | null; negocio: string | null; rol: RolFinanzas }
 
@@ -53,64 +65,82 @@ export interface DatosFinanzas {
 
 // ── Categorías ────────────────────────────────────────────────────────────
 
-export interface Categoria { id: string; nombre: string; emoji: string }
+/** Nombre del ícono (lucide) de cada categoría; el dibujo vive en components/IconoFinanzas.tsx. */
+export type IconoFinanzas =
+  | 'carrito' | 'casa' | 'bombillo' | 'bus' | 'salud' | 'libro' | 'cubiertos' | 'pelicula' | 'camisa' | 'celular'
+  | 'familia' | 'enviar' | 'tarjeta' | 'caja' | 'cafe' | 'iglesia' | 'repetir' | 'edificio' | 'maletin' | 'herramienta'
+  | 'apreton' | 'banco' | 'personas' | 'servidor' | 'megafono' | 'llave' | 'carro' | 'recibo' | 'camion' | 'billete'
+  | 'mano' | 'regalo' | 'croissant' | 'pastel' | 'dulce' | 'gasolina' | 'cerveza' | 'pastilla' | 'sobre' | 'mensualidad';
+
+export interface Categoria { id: string; nombre: string; icono: IconoFinanzas }
 
 /** El ingreso personal que sale de la empresa: en la pestaña Empresa cuenta como retiro del dueño. */
 export const CATEGORIA_RETIRO = 'retiro_empresa';
+/** Gasto personal del diezmo: descuenta del diezmo pendiente del mes. */
+export const CATEGORIA_DIEZMO = 'diezmo';
+/** Tinto, mecato, postres: lo pequeño que se va sin sentirlo. */
+export const CATEGORIA_HORMIGA = 'hormiga';
 
 export const CATEGORIAS: Record<Ambito, Record<'ingreso' | 'gasto', Categoria[]>> = {
   personal: {
     gasto: [
-      { id: 'mercado', nombre: 'Mercado y comida', emoji: '🛒' },
-      { id: 'vivienda', nombre: 'Arriendo y vivienda', emoji: '🏠' },
-      { id: 'servicios', nombre: 'Servicios públicos', emoji: '💡' },
-      { id: 'transporte', nombre: 'Transporte', emoji: '🚌' },
-      { id: 'salud', nombre: 'Salud', emoji: '🩺' },
-      { id: 'educacion', nombre: 'Educación', emoji: '📚' },
-      { id: 'restaurantes', nombre: 'Restaurantes', emoji: '🍔' },
-      { id: 'entretenimiento', nombre: 'Entretenimiento', emoji: '🎬' },
-      { id: 'ropa', nombre: 'Ropa y cuidado', emoji: '👕' },
-      { id: 'celular', nombre: 'Celular e internet', emoji: '📱' },
-      { id: 'familia', nombre: 'Familia y regalos', emoji: '👨‍👩‍👧' },
-      { id: 'envios', nombre: 'Plata que envié', emoji: '📤' },
-      { id: 'deudas', nombre: 'Pago de deudas', emoji: '💳' },
-      { id: 'otros', nombre: 'Otros', emoji: '📦' },
+      { id: 'vivienda', nombre: 'Arriendo y vivienda', icono: 'casa' },
+      { id: 'servicios', nombre: 'Servicios públicos', icono: 'bombillo' },
+      { id: 'mercado', nombre: 'Mercado y comida', icono: 'carrito' },
+      { id: CATEGORIA_HORMIGA, nombre: 'Gastos hormiga', icono: 'cafe' },
+      { id: 'transporte', nombre: 'Transporte', icono: 'bus' },
+      { id: 'familia', nombre: 'Familia e hijos', icono: 'familia' },
+      { id: CATEGORIA_DIEZMO, nombre: 'Diezmo y ofrendas', icono: 'iglesia' },
+      { id: 'suscripciones', nombre: 'Suscripciones y apps', icono: 'repetir' },
+      { id: 'celular', nombre: 'Celular e internet', icono: 'celular' },
+      { id: 'salud', nombre: 'Salud', icono: 'salud' },
+      { id: 'restaurantes', nombre: 'Restaurantes y salidas', icono: 'cubiertos' },
+      { id: 'entretenimiento', nombre: 'Entretenimiento', icono: 'pelicula' },
+      { id: 'ropa', nombre: 'Ropa y cuidado', icono: 'camisa' },
+      { id: 'regalos', nombre: 'Regalos', icono: 'regalo' },
+      { id: 'educacion', nombre: 'Educación', icono: 'libro' },
+      { id: 'envios', nombre: 'Plata que envié', icono: 'enviar' },
+      { id: 'deudas', nombre: 'Pago de deudas', icono: 'tarjeta' },
+      { id: 'otros', nombre: 'Otros', icono: 'caja' },
     ],
     ingreso: [
-      { id: CATEGORIA_RETIRO, nombre: 'Retiro de la empresa', emoji: '🏢' },
-      { id: 'salario', nombre: 'Salario', emoji: '💼' },
-      { id: 'extra', nombre: 'Trabajos extra', emoji: '🛠️' },
-      { id: 'cobro_deuda', nombre: 'Me pagaron una deuda', emoji: '🤝' },
-      { id: 'prestamo', nombre: 'Préstamo recibido', emoji: '🏦' },
-      { id: 'otros', nombre: 'Otros', emoji: '📦' },
+      { id: CATEGORIA_RETIRO, nombre: 'Retiro de la empresa', icono: 'edificio' },
+      { id: 'salario', nombre: 'Salario', icono: 'maletin' },
+      { id: 'extra', nombre: 'Trabajos extra', icono: 'herramienta' },
+      { id: 'cobro_deuda', nombre: 'Me pagaron una deuda', icono: 'apreton' },
+      { id: 'prestamo', nombre: 'Préstamo recibido', icono: 'banco' },
+      { id: 'otros', nombre: 'Otros', icono: 'caja' },
     ],
   },
   empresa: {
     gasto: [
-      { id: 'nomina', nombre: 'Nómina y pagos a personas', emoji: '👥' },
-      { id: 'arriendo', nombre: 'Arriendo y oficina', emoji: '🏢' },
-      { id: 'servicios', nombre: 'Servicios e internet', emoji: '💡' },
-      { id: 'software', nombre: 'Software y servidores', emoji: '🖥️' },
-      { id: 'publicidad', nombre: 'Publicidad', emoji: '📣' },
-      { id: 'equipos', nombre: 'Equipos y repuestos', emoji: '🔧' },
-      { id: 'transporte', nombre: 'Transporte', emoji: '🚗' },
-      { id: 'impuestos', nombre: 'Impuestos y contador', emoji: '🧾' },
-      { id: 'proveedores', nombre: 'Proveedores', emoji: '🚚' },
-      { id: 'deudas', nombre: 'Pago de deudas', emoji: '💳' },
-      { id: 'otros', nombre: 'Otros', emoji: '📦' },
+      { id: 'nomina', nombre: 'Nómina y pagos a personas', icono: 'personas' },
+      { id: 'software', nombre: 'Software y servidores', icono: 'servidor' },
+      { id: 'publicidad', nombre: 'Publicidad', icono: 'megafono' },
+      { id: 'arriendo', nombre: 'Arriendo y oficina', icono: 'edificio' },
+      { id: 'servicios', nombre: 'Servicios e internet', icono: 'bombillo' },
+      { id: 'equipos', nombre: 'Equipos y repuestos', icono: 'llave' },
+      { id: 'transporte', nombre: 'Transporte', icono: 'carro' },
+      { id: 'impuestos', nombre: 'Impuestos y contador', icono: 'recibo' },
+      { id: 'proveedores', nombre: 'Proveedores', icono: 'camion' },
+      { id: 'deudas', nombre: 'Pago de deudas', icono: 'tarjeta' },
+      { id: 'otros', nombre: 'Otros', icono: 'caja' },
     ],
     ingreso: [
-      { id: 'ventas_fuera', nombre: 'Ventas fuera de la caja', emoji: '💵' },
-      { id: 'aporte_dueno', nombre: 'Aporte del dueño', emoji: '🙋' },
-      { id: 'cobro_deuda', nombre: 'Me pagaron una deuda', emoji: '🤝' },
-      { id: 'otros', nombre: 'Otros', emoji: '📦' },
+      { id: 'mensualidades', nombre: 'Mensualidades de clientes', icono: 'mensualidad' },
+      { id: 'ventas_fuera', nombre: 'Ventas y proyectos', icono: 'billete' },
+      { id: 'aporte_dueno', nombre: 'Aporte del dueño', icono: 'mano' },
+      { id: 'cobro_deuda', nombre: 'Me pagaron una deuda', icono: 'apreton' },
+      { id: 'otros', nombre: 'Otros', icono: 'caja' },
     ],
   },
 };
 
 export function categoriaDe(ambito: Ambito, tipo: TipoMovimiento, id: string): Categoria {
-  if (tipo === 'transferencia') return { id: 'transferencia', nombre: 'Transferencia', emoji: '🔁' };
-  return CATEGORIAS[ambito][tipo].find((c) => c.id === id) ?? { id, nombre: id.replace(/_/g, ' '), emoji: '📦' };
+  if (tipo === 'transferencia') return { id: 'transferencia', nombre: 'Entre mis cuentas', icono: 'repetir' };
+  return CATEGORIAS[ambito][tipo].find((c) => c.id === id)
+    ?? CATEGORIAS[ambito === 'personal' ? 'empresa' : 'personal'][tipo].find((c) => c.id === id)
+    ?? { id, nombre: id.replace(/_/g, ' '), icono: 'caja' };
 }
 
 // ── Fechas ────────────────────────────────────────────────────────────────
@@ -145,7 +175,7 @@ export function nombreMes(mes: string): string {
 export interface Atajo {
   id: string;
   nombre: string;
-  emoji: string;
+  icono: IconoFinanzas;
   tipo: 'gasto' | 'ingreso';
   categoria: string;
   /** Valor sugerido la primera vez; después se recuerda el último que usaste. */
@@ -154,18 +184,18 @@ export interface Atajo {
 
 /** Lo que uno hace a diario: un toque, el valor y listo. */
 export const ATAJOS: Atajo[] = [
-  { id: 'tinto', nombre: 'Tinto', emoji: '☕', tipo: 'gasto', categoria: 'restaurantes', valor: 2000 },
-  { id: 'desayuno', nombre: 'Desayuno', emoji: '🥐', tipo: 'gasto', categoria: 'restaurantes', valor: 8000 },
-  { id: 'almuerzo', nombre: 'Almuerzo', emoji: '🍛', tipo: 'gasto', categoria: 'restaurantes', valor: 15000 },
-  { id: 'postre', nombre: 'Postre', emoji: '🍰', tipo: 'gasto', categoria: 'restaurantes', valor: 6000 },
-  { id: 'mecato', nombre: 'Mecato', emoji: '🍫', tipo: 'gasto', categoria: 'mercado', valor: 3000 },
-  { id: 'mercado', nombre: 'Mercado', emoji: '🛒', tipo: 'gasto', categoria: 'mercado', valor: 50000 },
-  { id: 'transporte', nombre: 'Transporte', emoji: '🚌', tipo: 'gasto', categoria: 'transporte', valor: 3200 },
-  { id: 'gasolina', nombre: 'Gasolina', emoji: '⛽', tipo: 'gasto', categoria: 'transporte', valor: 30000 },
-  { id: 'regalo', nombre: 'Regalo', emoji: '🎁', tipo: 'gasto', categoria: 'familia', valor: 50000 },
-  { id: 'salida', nombre: 'Salida', emoji: '🍻', tipo: 'gasto', categoria: 'entretenimiento', valor: 40000 },
-  { id: 'recarga', nombre: 'Recarga', emoji: '📱', tipo: 'gasto', categoria: 'celular', valor: 10000 },
-  { id: 'farmacia', nombre: 'Farmacia', emoji: '💊', tipo: 'gasto', categoria: 'salud', valor: 15000 },
+  { id: 'tinto', nombre: 'Tinto', icono: 'cafe', tipo: 'gasto', categoria: CATEGORIA_HORMIGA, valor: 2000 },
+  { id: 'desayuno', nombre: 'Desayuno', icono: 'croissant', tipo: 'gasto', categoria: 'mercado', valor: 8000 },
+  { id: 'almuerzo', nombre: 'Almuerzo', icono: 'cubiertos', tipo: 'gasto', categoria: 'mercado', valor: 15000 },
+  { id: 'postre', nombre: 'Postre', icono: 'pastel', tipo: 'gasto', categoria: CATEGORIA_HORMIGA, valor: 6000 },
+  { id: 'mecato', nombre: 'Mecato', icono: 'dulce', tipo: 'gasto', categoria: CATEGORIA_HORMIGA, valor: 3000 },
+  { id: 'mercado', nombre: 'Mercado', icono: 'carrito', tipo: 'gasto', categoria: 'mercado', valor: 50000 },
+  { id: 'transporte', nombre: 'Transporte', icono: 'bus', tipo: 'gasto', categoria: 'transporte', valor: 3200 },
+  { id: 'gasolina', nombre: 'Gasolina', icono: 'gasolina', tipo: 'gasto', categoria: 'transporte', valor: 30000 },
+  { id: 'regalo', nombre: 'Regalo', icono: 'regalo', tipo: 'gasto', categoria: 'regalos', valor: 50000 },
+  { id: 'salida', nombre: 'Salida', icono: 'cerveza', tipo: 'gasto', categoria: 'restaurantes', valor: 40000 },
+  { id: 'recarga', nombre: 'Recarga', icono: 'celular', tipo: 'gasto', categoria: 'celular', valor: 10000 },
+  { id: 'diezmo', nombre: 'Diezmo', icono: 'iglesia', tipo: 'gasto', categoria: CATEGORIA_DIEZMO, valor: 50000 },
 ];
 
 const CLAVE_ATAJOS = 'codecpos_finanzas_atajos';
@@ -299,7 +329,7 @@ export interface EstadoFijo { fijo: FijoFinanzas; pagado: boolean; vencido: bool
 /** Pagos fijos del mes: pagado si hay un movimiento ligado ese mes. */
 export function estadoFijos(fijos: FijoFinanzas[], movimientos: MovimientoFinanzas[], mes: string, hoy = new Date()): EstadoFijo[] {
   const esMesActual = mes === mesActual(hoy);
-  return fijos.filter((f) => f.activo).map((fijo) => {
+  return fijos.filter((f) => fijoAplica(f, mes) && (f.tipo ?? 'gasto') === 'gasto').map((fijo) => {
     const pagado = movimientos.some((m) => m.fijo_id === fijo.id && claveMes(m.fecha) === mes);
     const { hasta } = rangoMes(mes);
     const dia = Math.min(fijo.dia_mes, Number(hasta.slice(8)));
@@ -353,6 +383,245 @@ export function cuotaMensualMeta(meta: MetaFinanzas, hoy = new Date()): number |
   return meses <= 0 ? falta : falta / meses;
 }
 
+
+// ── Plan del mes: lo esperado contra lo real ──────────────────────────────
+
+/** ¿Este fijo va en el mes? (cada N meses desde mes_inicio, hasta hasta_mes). */
+export function fijoAplica(f: Pick<FijoFinanzas, 'cada_meses' | 'mes_inicio' | 'hasta_mes' | 'activo'>, mes: string): boolean {
+  if (!f.activo) return false;
+  if (f.hasta_mes && mes > f.hasta_mes) return false;
+  if (f.mes_inicio && mes < f.mes_inicio) return false;
+  const cada = f.cada_meses || 1;
+  if (cada > 1 && f.mes_inicio) {
+    const n = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+    return (n(mes) - n(f.mes_inicio)) % cada === 0;
+  }
+  return true;
+}
+
+export interface LineaPlan {
+  fijo: FijoFinanzas;
+  /** Lo que se espera (promedio). */
+  esperado: number;
+  /** Lo que de verdad entró o salió ligado a este fijo en el mes. */
+  real: number;
+  hecho: boolean;
+  /** Día del mes en que toca (ajustado a meses cortos). */
+  dia: number;
+  /** Días que faltan (negativo: ya pasó). 99 si el mes es futuro. */
+  faltan: number;
+  vencido: boolean;
+}
+
+export interface PlanDelMes {
+  ingresos: LineaPlan[];
+  gastos: LineaPlan[];
+  /** Topes de gastos variables (mercado, transporte, hormiga...). */
+  variables: UsoPresupuesto[];
+  ingresoEsperado: number;
+  ingresoRecibido: number;
+  ingresoPendiente: number;
+  gastoFijoEsperado: number;
+  gastoFijoPagado: number;
+  gastoFijoPendiente: number;
+  variableEsperado: number;
+  variableGastado: number;
+  /** Lo que falta por gastar de los topes variables (nunca negativo). */
+  variablePendiente: number;
+}
+
+export function planDelMes(datos: Pick<DatosFinanzas, 'fijos' | 'movimientos' | 'presupuestos'>, mes: string, hoy = new Date()): PlanDelMes {
+  const { hasta } = rangoMes(mes);
+  const ultimo = Number(hasta.slice(8));
+  const actual = mesActual(hoy);
+  const lineas = datos.fijos.filter((f) => fijoAplica(f, mes)).map((fijo): LineaPlan => {
+    const ligados = datos.movimientos.filter((m) => m.fijo_id === fijo.id && claveMes(m.fecha) === mes);
+    const real = ligados.reduce((a, m) => a + Number(m.monto), 0);
+    const dia = Math.min(fijo.dia_mes, ultimo);
+    const faltan = mes === actual ? dia - hoy.getDate() : mes < actual ? -99 : 99;
+    const hecho = ligados.length > 0;
+    return { fijo, esperado: Number(fijo.monto), real, hecho, dia, faltan, vencido: !hecho && faltan < 0 };
+  }).sort((a, b) => Number(a.hecho) - Number(b.hecho) || a.dia - b.dia);
+  const ingresos = lineas.filter((l) => (l.fijo.tipo ?? 'gasto') === 'ingreso');
+  const gastos = lineas.filter((l) => (l.fijo.tipo ?? 'gasto') === 'gasto');
+  const variables = usoPresupuestos(datos.presupuestos, datos.movimientos, mes);
+  const suma = (l: LineaPlan[], f: (x: LineaPlan) => number) => l.reduce((a, x) => a + f(x), 0);
+  return {
+    ingresos, gastos, variables,
+    ingresoEsperado: suma(ingresos, (x) => x.esperado),
+    ingresoRecibido: suma(ingresos, (x) => x.real),
+    ingresoPendiente: suma(ingresos, (x) => (x.hecho ? 0 : x.esperado)),
+    gastoFijoEsperado: suma(gastos, (x) => x.esperado),
+    gastoFijoPagado: suma(gastos, (x) => x.real),
+    gastoFijoPendiente: suma(gastos, (x) => (x.hecho ? 0 : x.esperado)),
+    variableEsperado: variables.reduce((a, v) => a + Number(v.presupuesto.monto_mensual), 0),
+    variableGastado: variables.reduce((a, v) => a + v.gastado, 0),
+    variablePendiente: variables.reduce((a, v) => a + Math.max(0, Number(v.presupuesto.monto_mensual) - v.gastado), 0),
+  };
+}
+
+// ── Diezmo ────────────────────────────────────────────────────────────────
+
+export interface Diezmo {
+  /** Lo que te quedó a ti en el mes: ingresos personales (sin préstamos). */
+  base: number;
+  diezmo: number;
+  entregado: number;
+  pendiente: number;
+}
+
+/** 10 % de lo que te entra a ti (lo que retiras de la empresa y tus otros ingresos). Los préstamos no son ingreso. */
+export function diezmoDelMes(movimientos: MovimientoFinanzas[], mes: string, porcentaje = 10): Diezmo {
+  const delMes = movimientos.filter((m) => claveMes(m.fecha) === mes && m.ambito === 'personal');
+  const base = delMes.filter((m) => m.tipo === 'ingreso' && m.categoria !== 'prestamo').reduce((a, m) => a + Number(m.monto), 0);
+  const entregado = delMes.filter((m) => m.tipo === 'gasto' && m.categoria === CATEGORIA_DIEZMO).reduce((a, m) => a + Number(m.monto), 0);
+  const diezmo = Math.round((base * porcentaje) / 100);
+  return { base, diezmo, entregado, pendiente: Math.max(0, diezmo - entregado) };
+}
+
+// ── Regla 50/50 de la empresa ─────────────────────────────────────────────
+
+export interface Reparto {
+  utilidad: number;
+  /** Lo que puedes llevarte (50 % de la utilidad). */
+  paraTi: number;
+  /** Lo que se queda para hacer crecer la empresa. */
+  paraEmpresa: number;
+  retirado: number;
+  /** Positivo: aún puedes retirar eso; negativo: retiraste de más. */
+  puedesRetirar: number;
+  porcentajeRetirado: number;
+}
+
+export function reparto5050(utilidad: number, retirado: number, partePropia = 50): Reparto {
+  const paraTi = Math.max(0, Math.round((utilidad * partePropia) / 100));
+  return {
+    utilidad, paraTi, paraEmpresa: Math.max(0, utilidad - paraTi), retirado,
+    puedesRetirar: paraTi - retirado,
+    porcentajeRetirado: utilidad > 0 ? (retirado / utilidad) * 100 : retirado > 0 ? 100 : 0,
+  };
+}
+
+// ── Proyección al cierre del mes ──────────────────────────────────────────
+
+export interface Proyeccion {
+  saldoHoy: number;
+  porCobrar: number;
+  fijosPorPagar: number;
+  variablesPorGastar: number;
+  diezmoPendiente: number;
+  /** Lo que tendrías en tus cuentas el último día del mes si todo sale como está planeado. */
+  alCierre: number;
+}
+
+export function proyeccionCierre(saldoHoy: number, plan: PlanDelMes, diezmo: Diezmo): Proyeccion {
+  const alCierre = saldoHoy + plan.ingresoPendiente - plan.gastoFijoPendiente - plan.variablePendiente - diezmo.pendiente;
+  return {
+    saldoHoy, porCobrar: plan.ingresoPendiente, fijosPorPagar: plan.gastoFijoPendiente,
+    variablesPorGastar: plan.variablePendiente, diezmoPendiente: diezmo.pendiente, alCierre,
+  };
+}
+
+// ── Asesor: consejos y recordatorios del mes, con reglas ─────────────────
+
+export interface Consejo {
+  id: string;
+  nivel: 'alerta' | 'aviso' | 'bien' | 'idea';
+  titulo: string;
+  texto: string;
+  /** Acción sugerida que la pantalla sabe hacer. */
+  accion?: { tipo: 'anotar' | 'revisar' | 'cobrar' | 'pagar' | 'diezmo' | 'ahorrar' | 'meta' | 'cuentas'; etiqueta: string; fijoId?: string };
+}
+
+const pesosCortos = (v: number) => `$${Math.round(v).toLocaleString('es-CO')}`;
+
+export function asesor(
+  datos: DatosFinanzas,
+  mes: string,
+  extra: { saldos: Map<string, number>; plan: PlanDelMes; diezmo: Diezmo; proyeccion: Proyeccion; reparto: Reparto | null },
+  hoy = new Date(),
+): Consejo[] {
+  const c: Consejo[] = [];
+  const esteMes = mes === mesActual(hoy);
+  const delMes = datos.movimientos.filter((m) => claveMes(m.fecha) === mes);
+  const { plan, diezmo, proyeccion, reparto, saldos } = extra;
+
+  if (esteMes) {
+    // ¿Se te olvidó anotar?
+    const hoyISO = `${mes}-${String(hoy.getDate()).padStart(2, '0')}`;
+    const ultimo = delMes.map((m) => m.fecha).sort().pop();
+    const diasSin = ultimo ? Math.round((new Date(`${hoyISO}T12:00:00`).getTime() - new Date(`${ultimo}T12:00:00`).getTime()) / 86_400_000) : hoy.getDate() - 1;
+    if (diasSin >= 2) c.push({ id: 'sin-anotar', nivel: 'aviso', titulo: `Llevas ${diasSin} días sin anotar nada`, texto: '¿Seguro que no gastaste ni te entró plata? Anótalo ahora que lo recuerdas.', accion: { tipo: 'anotar', etiqueta: 'Anotar' } });
+    else if (!delMes.some((m) => m.fecha === hoyISO) && hoy.getHours() >= 19) c.push({ id: 'hoy', nivel: 'aviso', titulo: 'Hoy no has anotado nada', texto: 'Antes de dormir: ¿un tinto, un almuerzo, un pago que te llegó?', accion: { tipo: 'anotar', etiqueta: 'Anotar' } });
+
+    const porRevisar = delMes.filter((m) => m.por_revisar).length;
+    if (porRevisar > 0) c.push({ id: 'revisar', nivel: 'aviso', titulo: `${porRevisar} movimientos de tus billeteras por revisar`, texto: 'Llegaron solos. Revisa la categoría para que el mes cuadre.', accion: { tipo: 'revisar', etiqueta: 'Revisar' } });
+
+    for (const l of plan.ingresos.filter((x) => !x.hecho)) {
+      if (l.vencido) c.push({ id: `cobro-${l.fijo.id}`, nivel: 'alerta', titulo: `${l.fijo.nombre} no ha llegado`, texto: `Era el día ${l.dia} por ${pesosCortos(l.esperado)}. Escríbele o márcalo cuando llegue.`, accion: { tipo: 'cobrar', etiqueta: 'Ya llegó', fijoId: l.fijo.id } });
+      else if (l.faltan <= 2) c.push({ id: `cobro-${l.fijo.id}`, nivel: 'idea', titulo: `${l.fijo.nombre} ${l.faltan === 0 ? 'es hoy' : `en ${l.faltan} días`}`, texto: `Esperas ${pesosCortos(l.esperado)}.${l.fijo.avisar_cliente ? ' Ya le avisamos al cliente.' : ''}` });
+    }
+    for (const l of plan.gastos.filter((x) => !x.hecho)) {
+      if (l.vencido) c.push({ id: `pago-${l.fijo.id}`, nivel: 'alerta', titulo: `${l.fijo.nombre} venció el día ${l.dia}`, texto: `Esperado ${pesosCortos(l.esperado)}. Si ya lo pagaste, anótalo con el valor real.`, accion: { tipo: 'pagar', etiqueta: 'Pagar', fijoId: l.fijo.id } });
+      else if (l.faltan <= 2) c.push({ id: `pago-${l.fijo.id}`, nivel: 'aviso', titulo: `${l.fijo.nombre} ${l.faltan === 0 ? 'se paga hoy' : `se paga en ${l.faltan} días`}`, texto: `Más o menos ${pesosCortos(l.esperado)}.`, accion: { tipo: 'pagar', etiqueta: 'Pagar', fijoId: l.fijo.id } });
+    }
+  }
+
+  // ¿Cómo va a cerrar el mes?
+  if (esteMes && proyeccion.alCierre < 0) {
+    c.push({ id: 'rojo', nivel: 'alerta', titulo: `Al ritmo de hoy cierras el mes en rojo por ${pesosCortos(-proyeccion.alCierre)}`, texto: `Recorta gastos variables o mueve un pago. Lo que más pesa: ${plan.variables[0] ? plan.variables[0].categoria.nombre.toLowerCase() : 'los gastos fijos'}.` });
+  }
+  const entro = delMes.filter((m) => m.tipo === 'ingreso').reduce((a, m) => a + Number(m.monto), 0);
+  const salio = delMes.filter((m) => m.tipo === 'gasto').reduce((a, m) => a + Number(m.monto), 0);
+  if (entro > 0 && salio > entro) c.push({ id: 'gastas-mas', nivel: 'alerta', titulo: 'Este mes sale más de lo que entra', texto: `Entró ${pesosCortos(entro)} y salió ${pesosCortos(salio)}. Mientras la empresa arranca, prioriza los gastos fijos y frena lo variable.` });
+  else if (entro > 0 && (entro - salio) / entro >= 0.2) c.push({ id: 'ahorras', nivel: 'bien', titulo: `Vas guardando el ${Math.round(((entro - salio) / entro) * 100)} % de lo que entra`, texto: 'Buen ritmo. Lo ideal es pasar esa diferencia a tu cuenta de ahorro apenas llegue.' });
+
+  for (const p of plan.variables) {
+    if (p.estado === 'pasado') c.push({ id: `tope-${p.presupuesto.id}`, nivel: 'alerta', titulo: `Te pasaste en ${p.categoria.nombre.toLowerCase()}`, texto: `Llevas ${pesosCortos(p.gastado)} de ${pesosCortos(p.presupuesto.monto_mensual)}. Para lo que queda del mes, nada más en esa categoría.` });
+    else if (p.estado === 'cerca' && esteMes) c.push({ id: `tope-${p.presupuesto.id}`, nivel: 'aviso', titulo: `${p.categoria.nombre} va en el ${Math.round(p.porcentaje)} %`, texto: `Te quedan ${pesosCortos(p.presupuesto.monto_mensual - p.gastado)} para el resto del mes.` });
+  }
+
+  const hormiga = delMes.filter((m) => m.tipo === 'gasto' && m.categoria === CATEGORIA_HORMIGA);
+  const totalHormiga = hormiga.reduce((a, m) => a + Number(m.monto), 0);
+  if (salio > 0 && totalHormiga / salio >= 0.08) c.push({ id: 'hormiga', nivel: 'aviso', titulo: `Los gastos hormiga van en ${pesosCortos(totalHormiga)}`, texto: `Son ${hormiga.length} compras pequeñas, el ${Math.round((totalHormiga / salio) * 100)} % de lo que salió. Al año serían unos ${pesosCortos(totalHormiga * 12)}.` });
+
+  if (diezmo.pendiente > 0) c.push({ id: 'diezmo', nivel: 'idea', titulo: `Diezmo del mes: ${pesosCortos(diezmo.pendiente)} por entregar`, texto: `Es el 10 % de lo que te entró a ti (${pesosCortos(diezmo.base)}). Apártalo apenas recibas, antes de gastar.`, accion: { tipo: 'diezmo', etiqueta: 'Entregar' } });
+  else if (diezmo.diezmo > 0) c.push({ id: 'diezmo', nivel: 'bien', titulo: 'Diezmo del mes al día', texto: `Entregaste ${pesosCortos(diezmo.entregado)} de ${pesosCortos(diezmo.diezmo)}.` });
+
+  if (reparto && reparto.utilidad > 0) {
+    if (reparto.puedesRetirar < 0) c.push({ id: '5050', nivel: 'aviso', titulo: `Retiraste ${pesosCortos(-reparto.puedesRetirar)} más de tu 50 %`, texto: `La empresa ganó ${pesosCortos(reparto.utilidad)}: lo sano es llevarte ${pesosCortos(reparto.paraTi)} y dejar el resto para que crezca.` });
+    else c.push({ id: '5050', nivel: 'idea', titulo: `Puedes retirar ${pesosCortos(reparto.puedesRetirar)} este mes`, texto: `Con la regla 50/50: la mitad de la utilidad (${pesosCortos(reparto.paraTi)}) para ti y la otra mitad se queda en la empresa.` });
+  } else if (reparto && reparto.retirado > 0) {
+    c.push({ id: '5050', nivel: 'aviso', titulo: 'Estás retirando sin que la empresa deje utilidad', texto: `Llevas ${pesosCortos(reparto.retirado)} retirados. Mientras arranca es normal, pero anota cuánto le prestas a tu bolsillo.` });
+  }
+
+  // Cuentas: ahorro, recibir y la que se va a cerrar.
+  const activas = datos.cuentas.filter((x) => x.activa);
+  const ahorro = activas.find((x) => x.proposito === 'ahorro' || x.tipo === 'ahorro');
+  if (esteMes && ahorro && entro > 0) {
+    const alAhorro = delMes.filter((m) => m.tipo === 'transferencia' && m.cuenta_destino_id === ahorro.id).reduce((a, m) => a + Number(m.monto), 0);
+    const meta = Math.round(entro * 0.1);
+    if (alAhorro < meta) c.push({ id: 'pagate', nivel: 'idea', titulo: `Págate primero: pasa ${pesosCortos(meta - alAhorro)} a ${ahorro.nombre}`, texto: 'El 10 % de lo que entra, apenas entra. Lo que queda es lo que se gasta.', accion: { tipo: 'ahorrar', etiqueta: 'Pasar' } });
+  }
+  for (const x of activas.filter((x) => x.proposito === 'cerrar')) {
+    const s = saldos.get(x.id) || 0;
+    c.push(s > 0
+      ? { id: `cerrar-${x.id}`, nivel: 'idea', titulo: `Pasa ${pesosCortos(s)} de ${x.nombre} y ciérrala`, texto: ahorro ? `Muévelo a ${ahorro.nombre} con «Entre mis cuentas».` : 'Muévelo a tu cuenta de ahorro.', accion: { tipo: 'ahorrar', etiqueta: 'Pasar' } }
+      : { id: `cerrar-${x.id}`, nivel: 'bien', titulo: `${x.nombre} ya está en cero`, texto: 'Ya puedes cancelarla en el banco y quitarla de aquí.', accion: { tipo: 'cuentas', etiqueta: 'Cuentas' } });
+  }
+  if (activas.length > 0 && activas.every((x) => (saldos.get(x.id) || 0) === 0) && datos.movimientos.length === 0) {
+    c.push({ id: 'saldos', nivel: 'aviso', titulo: 'Pon el saldo de hoy en cada cuenta', texto: 'Así la proyección del cierre del mes sale con tu plata real.', accion: { tipo: 'cuentas', etiqueta: 'Cuentas' } });
+  }
+
+  if (datos.metas.length === 0) {
+    const fijos = plan.gastoFijoEsperado + plan.variableEsperado;
+    if (fijos > 0) c.push({ id: 'emergencia', nivel: 'idea', titulo: `Arma un fondo de emergencia de ${pesosCortos(fijos * 3)}`, texto: 'Tres meses de tus gastos. Con eso un mes malo de la empresa no se vuelve una deuda.', accion: { tipo: 'meta', etiqueta: 'Crear meta' } });
+  }
+
+  const orden = { alerta: 0, aviso: 1, idea: 2, bien: 3 };
+  return c.sort((a, b) => orden[a.nivel] - orden[b.nivel]);
+}
+
 // ── Datos ─────────────────────────────────────────────────────────────────
 
 function cliente() {
@@ -391,7 +660,7 @@ export async function cargarDatos(libroId: string): Promise<DatosFinanzas> {
     presupuestos: num(presupuestos, ['monto_mensual']),
     metas: num(metas, ['objetivo', 'ahorrado']),
     deudas: num(deudas, ['monto']),
-    fijos: num(fijos, ['monto']),
+    fijos: num(fijos, ['monto']).filter((f) => f.activo),
   };
 }
 

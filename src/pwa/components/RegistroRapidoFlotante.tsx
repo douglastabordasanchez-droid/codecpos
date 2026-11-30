@@ -11,13 +11,14 @@ import { useLocation, useNavigate } from 'react-router';
 import { Plus, X, Delete, Loader2, Receipt, ArrowDownRight, ArrowUpRight, Send, PiggyBank, ChevronLeft, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
+import { IconoFinanzas } from './IconoFinanzas';
 import { useAccesoFinanzas } from '../hooks/useAccesoFinanzas';
 import { money } from '../lib/nubeConsultas';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
 import {
-  ATAJOS, CATEGORIAS, valorAtajo, recordarValorAtajo, ultimaCuenta, recordarCuenta, avisarCambioFinanzas,
+  ATAJOS, CATEGORIAS, valorAtajo, recordarValorAtajo, ultimaCuenta, recordarCuenta, avisarCambioFinanzas, EVENTO_FINANZAS,
   libroParaRegistrar, cuentasDelLibro, anotar, borrar, mesActual,
-  type Ambito, type Atajo, type CuentaFinanzas, type LibroFinanzas,
+  type Ambito, type Atajo, type CuentaFinanzas, type LibroFinanzas, type IconoFinanzas as NombreIcono,
 } from '../lib/finanzasPersonales';
 
 /** Pantallas con su propia barra de cobro abajo: ahí el botón estorba. */
@@ -26,7 +27,7 @@ const OCULTO_EN = ['/vender', '/login'];
 interface Borrador {
   tipo: 'gasto' | 'ingreso';
   titulo: string;
-  emoji: string;
+  icono: NombreIcono;
   categoria: string;
   descripcion: string;
   atajo?: string;
@@ -55,21 +56,38 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
     libroParaRegistrar(empleado.id).then(setLibro, () => setLibro(null));
   }, [acceso, empleado?.id]);
 
-  // Al abrir: cuentas y cuántos avisos de billeteras faltan por revisar este mes.
+  const [sinAnotarHoy, setSinAnotarHoy] = useState(false);
+
+  // Cuántos avisos de billeteras faltan por revisar y si hoy no se ha anotado nada (punto rojo del botón).
+  useEffect(() => {
+    if (!libro) return;
+    const revisar = () => {
+      const c = getSupabaseClient()!;
+      c.from('finanzas_movimientos').select('id', { count: 'exact', head: true })
+        .eq('libro_id', libro.id).eq('por_revisar', true).gte('fecha', `${mesActual()}-01`)
+        .then(({ count }) => setPorRevisar(count || 0), () => {});
+      if (new Date().getHours() >= 19) {
+        c.from('finanzas_movimientos').select('id', { count: 'exact', head: true }).eq('libro_id', libro.id).eq('fecha', hoyISO())
+          .then(({ count }) => setSinAnotarHoy((count || 0) === 0), () => {});
+      } else setSinAnotarHoy(false);
+    };
+    revisar();
+    window.addEventListener(EVENTO_FINANZAS, revisar);
+    window.addEventListener('focus', revisar);
+    return () => { window.removeEventListener(EVENTO_FINANZAS, revisar); window.removeEventListener('focus', revisar); };
+  }, [libro]);
+
+  // Al abrir: las cuentas para elegir de dónde sale.
   useEffect(() => {
     if (!abierto || !libro) return;
     cuentasDelLibro(libro.id).then(setCuentas, () => {});
-    getSupabaseClient()!
-      .from('finanzas_movimientos').select('id', { count: 'exact', head: true })
-      .eq('libro_id', libro.id).eq('por_revisar', true).gte('fecha', `${mesActual()}-01`)
-      .then(({ count }) => setPorRevisar(count || 0), () => {});
   }, [abierto, libro]);
 
   if (!acceso || !libro || libro.rol === 'lector' || OCULTO_EN.some((p) => pathname.startsWith(p))) return null;
 
   const cerrar = () => { setAbierto(false); setBorrador(null); };
 
-  const deAtajo = (a: Atajo): Borrador => ({ tipo: a.tipo, titulo: a.nombre, emoji: a.emoji, categoria: a.categoria, descripcion: a.nombre, atajo: a.id });
+  const deAtajo = (a: Atajo): Borrador => ({ tipo: a.tipo, titulo: a.nombre, icono: a.icono, categoria: a.categoria, descripcion: a.nombre, atajo: a.id });
 
   return (
     <>
@@ -81,6 +99,7 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
         }`}
       >
         <Plus className="w-7 h-7 text-white" strokeWidth={3} />
+        {(porRevisar > 0 || sinAnotarHoy) && <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-500 border-2 border-slate-950" aria-label="Tienes algo pendiente" />}
       </button>
 
       {abierto && createPortal(
@@ -107,14 +126,18 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
 
                 <div className="grid grid-cols-4 gap-2">
                   <Accion icono={ArrowDownRight} texto="Gasto" color="from-rose-500 to-red-600"
-                    onClick={() => setBorrador({ tipo: 'gasto', titulo: 'Gasto', emoji: '💸', categoria: 'otros', descripcion: '' })} />
+                    onClick={() => setBorrador({ tipo: 'gasto', titulo: 'Gasto', icono: 'enviar', categoria: 'otros', descripcion: '' })} />
                   <Accion icono={ArrowUpRight} texto="Ingreso" color="from-emerald-500 to-teal-600"
-                    onClick={() => setBorrador({ tipo: 'ingreso', titulo: 'Ingreso', emoji: '💰', categoria: 'otros', descripcion: '' })} />
+                    onClick={() => setBorrador({ tipo: 'ingreso', titulo: 'Ingreso', icono: 'billete', categoria: 'otros', descripcion: '' })} />
                   <Accion icono={Send} texto="Envié plata" color="from-sky-500 to-blue-600"
-                    onClick={() => setBorrador({ tipo: 'gasto', titulo: 'Envié plata', emoji: '📤', categoria: 'envios', descripcion: '', pideQuien: true })} />
+                    onClick={() => setBorrador({ tipo: 'gasto', titulo: 'Envié plata', icono: 'enviar', categoria: 'envios', descripcion: '', pideQuien: true })} />
                   <Accion icono={Receipt} texto="Facturar" color="from-amber-500 to-orange-600"
                     onClick={() => { cerrar(); navigate('/vender'); }} />
                 </div>
+
+                {sinAnotarHoy && (
+                  <p className="mt-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-white">Hoy no has anotado nada. ¿Un tinto, un almuerzo, un pago que te llegó?</p>
+                )}
 
                 {porRevisar > 0 && (
                   <button onClick={() => { cerrar(); navigate('/finanzas'); }}
@@ -130,8 +153,8 @@ export function RegistroRapidoFlotante({ sobreNavInferior }: { sobreNavInferior:
                   {ATAJOS.map((a) => (
                     <button key={a.id} onClick={() => setBorrador(deAtajo(a))}
                       className="rounded-2xl bg-slate-900 border border-slate-800 py-3 px-1 flex flex-col items-center gap-0.5 active:bg-slate-800">
-                      <span className="text-2xl leading-none">{a.emoji}</span>
-                      <span className="text-white text-[11px] font-semibold mt-1">{a.nombre}</span>
+                      <IconoFinanzas icono={a.icono} tono={a.tipo === 'gasto' ? 'gasto' : 'ingreso'} />
+                      <span className="text-white text-[11px] font-semibold mt-1.5">{a.nombre}</span>
                       <span className="text-slate-500 text-[10px]">{money(valorAtajo(a))}</span>
                     </button>
                   ))}
@@ -212,7 +235,7 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
       if (borrador.atajo) recordarValorAtajo(borrador.atajo, valor);
       if (cuenta) recordarCuenta(cuenta);
       avisarCambioFinanzas();
-      toast.success(`${borrador.emoji} ${descripcion || borrador.titulo} · ${money(valor)}`, {
+      toast.success(`${descripcion || borrador.titulo} · ${money(valor)}`, {
         description: borrador.tipo === 'gasto' ? 'Gasto anotado en el mes' : 'Ingreso anotado en el mes',
         action: { label: 'Deshacer', onClick: () => { borrar('finanzas_movimientos', libroId, id).then(() => { avisarCambioFinanzas(); toast.success('Se quitó'); }, () => toast.error('No se pudo deshacer')); } },
       });
@@ -227,7 +250,8 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <button onClick={onVolver} className="text-slate-400 p-1 -ml-1" aria-label="Volver"><ChevronLeft className="w-5 h-5" /></button>
-        <p className="text-white text-lg font-black flex-1">{borrador.emoji} {borrador.titulo}</p>
+        <IconoFinanzas icono={borrador.icono} tono={borrador.tipo === 'gasto' ? 'gasto' : 'ingreso'} tamano="sm" />
+        <p className="text-white text-lg font-black flex-1">{borrador.titulo}</p>
         <div className="flex rounded-full bg-slate-900 border border-slate-800 p-0.5">
           {(['personal', 'empresa'] as Ambito[]).map((a) => (
             <button key={a} onClick={() => setAmbito(a)}
@@ -254,7 +278,7 @@ function Teclado({ borrador, libroId, empleadoId, cuentas, onVolver, onListo }: 
           {categorias.map((c) => (
             <button key={c.id} onClick={() => setCategoria(c.id)}
               className={`shrink-0 h-9 px-3 rounded-full text-xs font-semibold ${categoria === c.id ? 'bg-emerald-500 text-white' : 'bg-slate-900 border border-slate-800 text-slate-300'}`}>
-              {c.emoji} {c.nombre}
+              {c.nombre}
             </button>
           ))}
         </div>

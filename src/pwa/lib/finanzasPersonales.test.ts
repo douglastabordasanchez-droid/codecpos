@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   saldosPorCuenta, resumenDelMes, usoPresupuestos, estadoDeuda, estadoFijos, utilidadEmpresa, cuotaMensualMeta,
-  moverMes, rangoMes, retirosDelMes, mesCompleto, CATEGORIA_RETIRO, type MovimientoFinanzas,
+  moverMes, rangoMes, retirosDelMes, mesCompleto, fijoAplica, planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, type FijoFinanzas, CATEGORIA_RETIRO, type MovimientoFinanzas,
 } from './finanzasPersonales';
 
 const mov = (p: Partial<MovimientoFinanzas>): MovimientoFinanzas => ({
@@ -92,5 +92,80 @@ describe('finanzas personales', () => {
     expect(dic.porRevisar).toHaveLength(1);
     expect(dic.promedioDiario).toBe(200);
     expect(mesCompleto(m, '2027-01', new Date(2027, 0, 1)).queda).toBe(0);
+  });
+
+  const fijo = (p: Partial<FijoFinanzas>): FijoFinanzas => ({
+    id: Math.random().toString(36), nombre: 'x', ambito: 'personal', categoria: 'otros', monto: 100, dia_mes: 10, cuenta_id: null, activo: true,
+    tipo: 'gasto', cada_meses: 1, mes_inicio: null, hasta_mes: null, ...p,
+  });
+
+  it('el agua cada dos meses y la cuota que se acaba', () => {
+    const agua = fijo({ cada_meses: 2, mes_inicio: '2026-12' });
+    expect(fijoAplica(agua, '2026-12')).toBe(true);
+    expect(fijoAplica(agua, '2027-01')).toBe(false);
+    expect(fijoAplica(agua, '2027-02')).toBe(true);
+    expect(fijoAplica(agua, '2026-11')).toBe(false);
+    const cuota = fijo({ hasta_mes: '2027-01' });
+    expect(fijoAplica(cuota, '2027-01')).toBe(true);
+    expect(fijoAplica(cuota, '2027-02')).toBe(false);
+  });
+
+  it('plan del mes: esperado contra real, cobros y proyección al cierre', () => {
+    const papotas = fijo({ id: 'pap', tipo: 'ingreso', ambito: 'empresa', monto: 110000, dia_mes: 16 });
+    const kubara = fijo({ id: 'kub', tipo: 'ingreso', ambito: 'empresa', monto: 80000, dia_mes: 21 });
+    const arriendo = fijo({ id: 'arr', monto: 1080000, dia_mes: 5 });
+    const luz = fijo({ id: 'luz', monto: 115000, dia_mes: 20 });
+    const movimientos = [
+      mov({ fecha: '2026-12-16', tipo: 'ingreso', ambito: 'empresa', monto: 110000, fijo_id: 'pap' }),
+      mov({ fecha: '2026-12-05', tipo: 'gasto', monto: 1080000, fijo_id: 'arr' }),
+      mov({ fecha: '2026-12-08', tipo: 'gasto', monto: 150000, categoria: 'mercado' }),
+    ];
+    const presupuestos = [{ id: 'p', ambito: 'personal' as const, categoria: 'mercado', monto_mensual: 400000 }];
+    const plan = planDelMes({ fijos: [papotas, kubara, arriendo, luz], movimientos, presupuestos }, '2026-12', new Date(2026, 11, 18));
+    expect(plan.ingresoEsperado).toBe(190000);
+    expect(plan.ingresoRecibido).toBe(110000);
+    expect(plan.ingresoPendiente).toBe(80000);
+    expect(plan.gastoFijoPendiente).toBe(115000);
+    expect(plan.variablePendiente).toBe(250000);
+    const d = diezmoDelMes(movimientos, '2026-12');
+    const p = proyeccionCierre(1000000, plan, d);
+    expect(p.alCierre).toBe(1000000 + 80000 - 115000 - 250000);
+  });
+
+  it('diezmo sobre lo que te queda a ti, sin préstamos', () => {
+    const m = [
+      mov({ fecha: '2026-12-02', tipo: 'ingreso', categoria: 'retiro_empresa', monto: 1000000 }),
+      mov({ fecha: '2026-12-03', tipo: 'ingreso', categoria: 'prestamo', monto: 500000 }),
+      mov({ fecha: '2026-12-04', tipo: 'ingreso', ambito: 'empresa', categoria: 'mensualidades', monto: 800000 }),
+      mov({ fecha: '2026-12-05', tipo: 'gasto', categoria: 'diezmo', monto: 40000 }),
+    ];
+    expect(diezmoDelMes(m, '2026-12')).toEqual({ base: 1000000, diezmo: 100000, entregado: 40000, pendiente: 60000 });
+  });
+
+  it('regla 50/50', () => {
+    expect(reparto5050(1000000, 300000).puedesRetirar).toBe(200000);
+    expect(reparto5050(1000000, 700000).puedesRetirar).toBe(-200000);
+  });
+
+  it('el asesor avisa cobros vencidos, días sin anotar y la cuenta por cerrar', () => {
+    const kubara = fijo({ id: 'kub', nombre: 'Cuota KUBARA', tipo: 'ingreso', ambito: 'empresa', monto: 80000, dia_mes: 21 });
+    const datos = {
+      cuentas: [
+        { id: 'nu', nombre: 'Nu Bank', tipo: 'ahorro', saldo_inicial: 0, activa: true, proposito: 'ahorro' as const },
+        { id: 'bbva', nombre: 'BBVA', tipo: 'banco', saldo_inicial: 50000, activa: true, proposito: 'cerrar' as const },
+      ],
+      movimientos: [mov({ fecha: '2026-12-20', tipo: 'gasto', monto: 1000 })],
+      presupuestos: [], metas: [], deudas: [], fijos: [kubara],
+    };
+    const hoy = new Date(2026, 11, 24, 10);
+    const plan = planDelMes(datos, '2026-12', hoy);
+    const d = diezmoDelMes(datos.movimientos, '2026-12');
+    const saldos = new Map([['nu', 0], ['bbva', 50000]]);
+    const c = asesor(datos, '2026-12', { saldos, plan, diezmo: d, proyeccion: proyeccionCierre(50000, plan, d), reparto: null }, hoy);
+    const ids = c.map((x) => x.id);
+    expect(ids).toContain('cobro-kub');
+    expect(ids).toContain('sin-anotar');
+    expect(ids).toContain('cerrar-bbva');
+    expect(c[0].nivel).toBe('alerta');
   });
 });
