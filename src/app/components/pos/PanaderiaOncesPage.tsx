@@ -1314,6 +1314,12 @@ export default function PanaderiaOncesPage() {
     onPointerUp: cancelarPresion,
     onPointerLeave: cancelarPresion,
     onPointerCancel: cancelarPresion,
+    // Con mouse: clic derecho abre el mismo menú Editar / Eliminar.
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      cancelarPresion();
+      if (puedeAdministrarPanaderia) setMenuAcciones(objetivo);
+    },
   });
   const editarDesdeMenu = () => {
     const m = menuAcciones; setMenuAcciones(null);
@@ -2084,7 +2090,7 @@ export default function PanaderiaOncesPage() {
                   {categoriasPos.map((cat, index) => {
                     const light = isColorLight(cat.color);
                     return (
-                      <div key={cat.id} role="button" tabIndex={0} {...presionLarga({ tipo: 'categoria', id: cat.id, nombre: cat.nombre })} onClick={() => { if (fuePresionLarga()) return; setCatSeleccionada(cat.id); }} onContextMenu={(e) => e.preventDefault()}
+                      <div key={cat.id} role="button" tabIndex={0} {...presionLarga({ tipo: 'categoria', id: cat.id, nombre: cat.nombre })} onClick={() => { if (fuePresionLarga()) return; setCatSeleccionada(cat.id); }}
                         onKeyDown={(event) => {
                           if (event.target !== event.currentTarget) return;
                           if (event.key === 'Enter' || event.key === ' ') {
@@ -2103,6 +2109,12 @@ export default function PanaderiaOncesPage() {
                           <span className={light ? 'text-slate-900' : 'text-white'}>{renderIcon(cat.icono, 'w-5 h-5')}</span>
                         </span>
                         <span className={`truncate ${light ? 'text-slate-900' : 'text-white'}`}>{cat.nombre}</span>
+                        {puedeAdministrarPanaderia && (
+                          <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden items-center gap-1 [@media(hover:hover)_and_(pointer:fine)]:group-hover:flex">
+                            <button type="button" draggable={false} aria-label="Editar categoría" title="Editar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); abrirEdicionCategoria(cat); }} className="w-7 h-7 rounded-full bg-slate-900/75 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Pencil className="w-3.5 h-3.5" /></button>
+                            <button type="button" draggable={false} aria-label="Eliminar categoría" title="Eliminar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void confirmarEliminarCategoria(cat.id); }} className="w-7 h-7 rounded-full bg-red-600 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Trash2 className="w-3.5 h-3.5" /></button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -2173,7 +2185,7 @@ export default function PanaderiaOncesPage() {
                     {productosCategoriaActual.map((prod, index) => {
                       const light = isColorLight(prod.color);
                       return (
-                        <div key={prod.id} role="button" tabIndex={0} {...presionLarga({ tipo: 'producto', id: prod.id, nombre: prod.nombre })} onClick={() => { if (fuePresionLarga()) return; toqueRapidoProducto(prod); }} onContextMenu={(e) => e.preventDefault()}
+                        <div key={prod.id} role="button" tabIndex={0} {...presionLarga({ tipo: 'producto', id: prod.id, nombre: prod.nombre })} onClick={() => { if (fuePresionLarga()) return; toqueRapidoProducto(prod); }}
                           onKeyDown={(event) => {
                             if (event.target !== event.currentTarget) return;
                             if (event.key === 'Enter' || event.key === ' ') {
@@ -2193,6 +2205,12 @@ export default function PanaderiaOncesPage() {
                           </div>
                           <div className={`text-sm font-black leading-tight ${light ? 'text-slate-900' : 'text-white'}`}>{prod.nombre}</div>
                           <div className={`text-sm font-semibold ${light ? 'text-amber-700' : 'text-white/90'}`}>${prod.precio.toLocaleString('es-CO')}</div>
+                          {puedeAdministrarPanaderia && (
+                            <div className="absolute right-2 top-2 hidden gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:group-hover:flex">
+                              <button type="button" draggable={false} aria-label="Editar producto" title="Editar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); abrirEdicionProducto(prod); }} className="w-8 h-8 rounded-full bg-slate-900/70 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Pencil className="w-4 h-4" /></button>
+                              <button type="button" draggable={false} aria-label="Eliminar producto" title="Eliminar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void confirmarEliminarProducto(prod.id); }} className="w-8 h-8 rounded-full bg-red-600/90 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Trash2 className="w-4 h-4" /></button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
