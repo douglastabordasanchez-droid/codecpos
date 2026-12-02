@@ -2102,7 +2102,7 @@ export default function PanaderiaOncesPage() {
                         onDragStart={(event) => handleDragStartCategoria(event, index)}
                         onDragOver={handleDragOverCategoria}
                         onDrop={(event) => handleDropCategoria(event, index)}
-                        className={`group relative flex-shrink-0 snap-start min-w-[160px] rounded-2xl px-4 py-2.5 flex items-center gap-2.5 text-sm font-bold transition-all duration-200 hover:-translate-y-0.5 ${catSeleccionada === cat.id ? 'ring-2 ring-offset-2 ring-white/60 scale-105' : 'opacity-85 hover:opacity-100'}`}
+                        className={`group relative flex-shrink-0 snap-start min-w-[160px] rounded-2xl pl-4 ${puedeAdministrarPanaderia ? 'pr-[4.75rem]' : 'pr-4'} py-2.5 flex items-center gap-2.5 text-sm font-bold transition-all duration-200 hover:-translate-y-0.5 ${catSeleccionada === cat.id ? 'ring-2 ring-offset-2 ring-white/60 scale-105' : 'opacity-85 hover:opacity-100'}`}
                         style={{ backgroundColor: cat.color, boxShadow: catSeleccionada === cat.id ? `0 8px 24px -4px ${cat.color}99, 0 4px 12px -4px ${cat.color}66` : darkMode ? '0 4px 12px -4px rgba(0,0,0,0.4)' : 'none' }}
                       >
                         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${light ? 'bg-slate-900/5' : 'bg-white/10'}`}>
@@ -2110,7 +2110,7 @@ export default function PanaderiaOncesPage() {
                         </span>
                         <span className={`truncate ${light ? 'text-slate-900' : 'text-white'}`}>{cat.nombre}</span>
                         {puedeAdministrarPanaderia && (
-                          <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden items-center gap-1 [@media(hover:hover)_and_(pointer:fine)]:group-hover:flex">
+                          <div className={`absolute right-1.5 top-1/2 -translate-y-1/2 items-center gap-1 ${catSeleccionada === cat.id ? 'flex' : 'hidden group-hover:flex'}`}>
                             <button type="button" draggable={false} aria-label="Editar categoría" title="Editar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); abrirEdicionCategoria(cat); }} className="w-7 h-7 rounded-full bg-slate-900/75 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Pencil className="w-3.5 h-3.5" /></button>
                             <button type="button" draggable={false} aria-label="Eliminar categoría" title="Eliminar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void confirmarEliminarCategoria(cat.id); }} className="w-7 h-7 rounded-full bg-red-600 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Trash2 className="w-3.5 h-3.5" /></button>
                           </div>
@@ -2206,7 +2206,7 @@ export default function PanaderiaOncesPage() {
                           <div className={`text-sm font-black leading-tight ${light ? 'text-slate-900' : 'text-white'}`}>{prod.nombre}</div>
                           <div className={`text-sm font-semibold ${light ? 'text-amber-700' : 'text-white/90'}`}>${prod.precio.toLocaleString('es-CO')}</div>
                           {puedeAdministrarPanaderia && (
-                            <div className="absolute right-2 top-2 hidden gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:group-hover:flex">
+                            <div className="absolute right-2 top-2 flex gap-1.5">
                               <button type="button" draggable={false} aria-label="Editar producto" title="Editar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); abrirEdicionProducto(prod); }} className="w-8 h-8 rounded-full bg-slate-900/70 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Pencil className="w-4 h-4" /></button>
                               <button type="button" draggable={false} aria-label="Eliminar producto" title="Eliminar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); void confirmarEliminarProducto(prod.id); }} className="w-8 h-8 rounded-full bg-red-600/90 text-[#fff] flex items-center justify-center shadow-lg active:scale-90"><Trash2 className="w-4 h-4" /></button>
                             </div>
