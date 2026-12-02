@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { usePOS } from '../contexts/POSContext';
 // Modo claro: el panel en la nube es el mismo de la web y usa sus reglas ([data-theme='light']).
 import '../../pwa/themeClaro.css';
+import '../styles/multitiendaElectron.css';
 import { useAuth } from '../contexts/AuthContext';
 import { getLinkedClienteId } from '../lib/supabase/tenantLink';
 import { activarMultitiendaNube, obtenerConfigMultitienda } from '../lib/multitiendaNube';
@@ -1234,13 +1235,23 @@ export default function MultitiendaPage() {
   if (nube === null) return <div className="p-10 text-center text-slate-400">Cargando multitienda...</div>;
   if (nube && clienteId) {
     return (
-      <div data-theme={darkMode ? 'dark' : 'light'} style={{ colorScheme: darkMode ? 'dark' : 'light' }}
-        className="h-screen overflow-y-auto p-6 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950">
-        <div className="mb-4">
-          <h1 className="text-white text-2xl font-black">Multitienda</h1>
-          <p className="text-slate-400 text-sm">Inventario de cada sede en la nube y transferencias entre ellas · esta caja es {getTiendaActiva()?.nombre || 'Tienda Principal'}</p>
+      // data-theme va en el contenedor de afuera: las reglas de modo claro pintan lo que está adentro.
+      <div data-theme={darkMode ? 'dark' : 'light'} style={{ colorScheme: darkMode ? 'dark' : 'light' }} className="mt-electron h-screen overflow-y-auto">
+        <div className={`min-h-full p-6 space-y-5 ${darkMode ? 'bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950' : 'bg-gray-50'}`}>
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-700 via-indigo-700 to-violet-700 p-6 shadow-xl">
+            <div className="absolute -top-16 -right-10 w-72 h-72 rounded-full blur-3xl" style={{ background: 'rgba(255,255,255,0.12)' }} />
+            <div className="relative flex items-center gap-4">
+              <div className="p-3.5 rounded-2xl" style={{ background: 'rgba(255,255,255,0.2)' }}><Building2 className="w-7 h-7" style={{ color: '#fff' }} /></div>
+              <div className="min-w-0">
+                <h1 className="text-3xl font-bold flex items-center gap-2" style={{ color: '#fff' }}>Multi-Tienda <Layers className="w-6 h-6" style={{ color: '#93c5fd' }} /></h1>
+                <p className="text-sm mt-0.5" style={{ color: 'rgba(255,255,255,0.75)' }}>
+                  Inventario de cada sede en la nube y transferencias entre ellas · esta caja es <b style={{ color: '#fff' }}>{getTiendaActiva()?.nombre || 'Tienda Principal'}</b>
+                </p>
+              </div>
+            </div>
+          </div>
+          <MultitiendaNube clienteId={clienteId} esAdmin={esAdmin} miSede={getTiendaActivaId()} />
         </div>
-        <MultitiendaNube clienteId={clienteId} esAdmin={esAdmin} miSede={getTiendaActivaId()} />
       </div>
     );
   }

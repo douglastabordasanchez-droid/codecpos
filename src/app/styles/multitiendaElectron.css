@@ -1,0 +1,66 @@
+/*
+ * Multitienda en la nube dentro de Electron: el panel es el mismo de la web
+ * (MultitiendaNube, paleta slate oscura con acento ámbar). Aquí se viste como
+ * el resto de Electron: acento azul e índigo como la Multitienda local y, en
+ * modo claro, superficies blancas con bordes grises sobre fondo gray-50.
+ * Todo va bajo .mt-electron para no tocar la web ni el celular.
+ */
+
+/* ---- Acento: ámbar → azul/índigo (ambos temas) ---- */
+.mt-electron .bg-amber-500,
+.mt-electron .bg-amber-600,
+.mt-electron .hover\:bg-amber-600:hover {
+  background-color: #4f46e5 !important;
+  background-image: linear-gradient(to right, #3b82f6, #4f46e5) !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 20px -10px rgba(59, 130, 246, 0.6);
+}
+.mt-electron .bg-amber-500.text-slate-950,
+.mt-electron .bg-amber-500 .text-slate-950,
+.mt-electron .bg-amber-500.text-slate-950 * { color: #ffffff !important; }
+.mt-electron .bg-amber-500 .bg-slate-950.text-amber-400,
+.mt-electron[data-theme='light'] .bg-amber-500 .bg-slate-950.text-amber-400 { background-color: rgba(255, 255, 255, 0.25) !important; color: #ffffff !important; background-image: none !important; box-shadow: none; }
+.mt-electron .text-amber-300,
+.mt-electron .text-amber-400,
+.mt-electron .text-amber-500 { color: #60a5fa !important; }
+.mt-electron .bg-amber-500\/15,
+.mt-electron .bg-amber-500\/10 { background-color: rgba(59, 130, 246, 0.15) !important; }
+.mt-electron .border-amber-500 { border-color: #3b82f6 !important; }
+.mt-electron .focus\:border-amber-500:focus { border-color: #3b82f6 !important; }
+.mt-electron .accent-amber-500 { accent-color: #4f46e5 !important; }
+
+/* ---- Modo claro: superficies de Electron (blanco + gray-200) ---- */
+.mt-electron[data-theme='light'] .bg-slate-900\/70,
+.mt-electron[data-theme='light'] .bg-slate-900\/60,
+.mt-electron[data-theme='light'] .bg-slate-900\/50,
+.mt-electron[data-theme='light'] .bg-slate-900 {
+  background-color: #ffffff !important;
+}
+.mt-electron[data-theme='light'] .bg-slate-900\/70.border,
+.mt-electron[data-theme='light'] .bg-slate-900\/70.rounded-2xl { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
+.mt-electron[data-theme='light'] .bg-slate-950,
+.mt-electron[data-theme='light'] .bg-slate-950\/60,
+.mt-electron[data-theme='light'] .bg-slate-950\/50 { background-color: #f9fafb !important; }
+.mt-electron[data-theme='light'] .bg-slate-800 { background-color: #f3f4f6 !important; }
+.mt-electron[data-theme='light'] .bg-slate-700 { background-color: #e5e7eb !important; }
+.mt-electron[data-theme='light'] .hover\:bg-slate-700:hover,
+.mt-electron[data-theme='light'] .hover\:bg-slate-800:hover { background-color: #e5e7eb !important; }
+.mt-electron[data-theme='light'] .hover\:bg-slate-800\/30:hover { background-color: #f9fafb !important; }
+.mt-electron[data-theme='light'] .border-slate-800,
+.mt-electron[data-theme='light'] .border-slate-800\/60,
+.mt-electron[data-theme='light'] .border-slate-800\/80 { border-color: #e5e7eb !important; }
+.mt-electron[data-theme='light'] .border-slate-700,
+.mt-electron[data-theme='light'] .border-slate-600,
+.mt-electron[data-theme='light'] .hover\:border-slate-600:hover { border-color: #d1d5db !important; }
+.mt-electron[data-theme='light'] .text-slate-400,
+.mt-electron[data-theme='light'] .text-slate-500 { color: #6b7280 !important; }
+.mt-electron[data-theme='light'] .text-slate-300 { color: #374151 !important; }
+.mt-electron[data-theme='light'] .text-slate-200 { color: #1f2937 !important; }
+.mt-electron[data-theme='light'] .text-amber-300,
+.mt-electron[data-theme='light'] .text-amber-400,
+.mt-electron[data-theme='light'] .text-amber-500 { color: #2563eb !important; }
+.mt-electron[data-theme='light'] .bg-amber-500\/15,
+.mt-electron[data-theme='light'] .bg-amber-500\/10 { background-color: #eff6ff !important; }
+/* Columna fija de la tabla y encabezado */
+.mt-electron[data-theme='light'] thead tr { background-color: #f9fafb; }
+.mt-electron[data-theme='light'] thead th.bg-slate-900 { background-color: #f9fafb !important; }
