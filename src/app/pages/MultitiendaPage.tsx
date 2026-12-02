@@ -23,6 +23,8 @@ import { ModalQRTienda } from '../components/pos/ModalQRTienda';
 import { ICONOS_TIENDA_PRESET, IconoTienda } from '../lib/tiendaIconos';
 import { toast } from 'sonner';
 import { usePOS } from '../contexts/POSContext';
+// Modo claro: el panel en la nube es el mismo de la web y usa sus reglas ([data-theme='light']).
+import '../../pwa/themeClaro.css';
 import { useAuth } from '../contexts/AuthContext';
 import { getLinkedClienteId } from '../lib/supabase/tenantLink';
 import { activarMultitiendaNube, obtenerConfigMultitienda } from '../lib/multitiendaNube';
@@ -1219,6 +1221,7 @@ function MultitiendaLocal() {
  */
 export default function MultitiendaPage() {
   const { sesionActiva } = useAuth();
+  const { darkMode } = usePOS();
   const clienteId = getLinkedClienteId();
   const [nube, setNube] = useState<boolean | null>(clienteId ? null : false);
   const esAdmin = ['super_usuario', 'admin'].includes(String(sesionActiva?.rol || ''));
@@ -1231,7 +1234,8 @@ export default function MultitiendaPage() {
   if (nube === null) return <div className="p-10 text-center text-slate-400">Cargando multitienda...</div>;
   if (nube && clienteId) {
     return (
-      <div className="h-screen overflow-y-auto p-6 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      <div data-theme={darkMode ? 'dark' : 'light'} style={{ colorScheme: darkMode ? 'dark' : 'light' }}
+        className="h-screen overflow-y-auto p-6 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950">
         <div className="mb-4">
           <h1 className="text-white text-2xl font-black">Multitienda</h1>
           <p className="text-slate-400 text-sm">Inventario de cada sede en la nube y transferencias entre ellas · esta caja es {getTiendaActiva()?.nombre || 'Tienda Principal'}</p>
