@@ -10,6 +10,7 @@ import { TopBar } from './TopBar';
 import { DesktopLayout } from './DesktopLayout';
 import { SucursalFlotante } from './SucursalFlotante';
 import { RegistroRapidoFlotante } from './RegistroRapidoFlotante';
+import { PantallaCarga } from './PantallaCarga';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { useModulosActivos } from '../hooks/useModulosActivos';
 import { PantallaBloqueoLicencia } from '../../app/components/licencia/PantallaBloqueoLicencia';
@@ -72,11 +73,7 @@ export function PwaLayout() {
   }, [empleado?.cliente_id]);
 
   if (cargando) {
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
-      </div>
-    );
+    return <PantallaCarga />;
   }
 
   if (!empleado) {

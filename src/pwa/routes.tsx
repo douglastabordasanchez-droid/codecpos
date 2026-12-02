@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { PwaLayout } from './components/PwaLayout';
+import { PantallaCarga, ErrorDeRuta } from './components/PantallaCarga';
 import { ModuloGate } from './components/ModuloGate';
 import { ModuloPOS } from '../app/lib/permissions';
 import LoginPage from './pages/LoginPage';
@@ -69,11 +70,7 @@ const ArtesGraficasPage = lazyConReintento(() => import('./pages/ArtesGraficasPa
 const PapeleriaPinateriaPage = lazyConReintento(() => import('./pages/PapeleriaPinateriaPage'));
 
 function Cargando() {
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center">
-      <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-    </div>
-  );
+  return <PantallaCarga />;
 }
 
 function ConSuspense({ children }: { children: ReactNode }) {
@@ -84,16 +81,17 @@ function ConSuspense({ children }: { children: ReactNode }) {
 // (servida en la raíz por vercel.json) y vive bajo ese subpath — ver
 // vite.config.pwa.ts (base '/app/') para el resto del cambio.
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPage /> },
-  { path: '/registro', element: <RegistroPage /> },
-  { path: '/prueba-gratis', element: <PruebaGratisPage /> },
-  { path: '/pago/exitoso', element: <PagoResultadoPage /> },
-  { path: '/pago/pendiente', element: <PagoResultadoPage /> },
-  { path: '/pago/fallido', element: <PagoResultadoPage /> },
-  { path: '/pago/wompi', element: <PagoResultadoPage /> },
+  { path: '/login', element: <LoginPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/registro', element: <RegistroPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/prueba-gratis', element: <PruebaGratisPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/pago/exitoso', element: <PagoResultadoPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/pago/pendiente', element: <PagoResultadoPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/pago/fallido', element: <PagoResultadoPage />, errorElement: <ErrorDeRuta /> },
+  { path: '/pago/wompi', element: <PagoResultadoPage />, errorElement: <ErrorDeRuta /> },
   {
     path: '/',
     element: <PwaLayout />,
+    errorElement: <ErrorDeRuta />,
     children: [
       { index: true, element: <InicioPage /> },
       { path: 'ventas', element: <ConSuspense><VentasPage /></ConSuspense> },
@@ -135,5 +133,5 @@ export const router = createBrowserRouter([
       { path: 'desarrollador', element: <ConSuspense><PanelDesarrolladorPage /></ConSuspense> },
     ],
   },
-  { path: '*', element: <Navigate to="/" replace /> },
+  { path: '*', element: <Navigate to="/" replace />, errorElement: <ErrorDeRuta /> },
 ], { basename: '/app' });

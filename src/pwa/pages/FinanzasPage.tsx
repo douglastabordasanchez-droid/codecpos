@@ -19,7 +19,7 @@ import {
 import { usePwaAuth } from '../contexts/PwaAuthContext';
 import { money } from '../lib/nubeConsultas';
 import { cargarMovimientos, calcularTotales, cargarRentabilidad } from '../lib/contabilidadNube';
-import { estadoLecturaFinanzas, activarLecturaFinanzas, desactivarLecturaFinanzas } from '../lib/androidBridge';
+import { estadoLecturaFinanzas, activarLecturaFinanzas, desactivarLecturaFinanzas, lectorConPermiso, abrirAjustesNotificacionesAndroid } from '../lib/androidBridge';
 import { IconoFinanzas } from '../components/IconoFinanzas';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import {
@@ -518,7 +518,6 @@ export default function FinanzasPage() {
                 </Tarjeta>
               )}
 
-              {libro && puedeEditar && esEsteMes && <LecturaBilleteras libroId={libro.id} />}
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <Tarjeta>
@@ -806,6 +805,7 @@ export default function FinanzasPage() {
   const inicio = (
     <div className="space-y-3">
       {saldoArriba}
+      {libro && puedeEditar && !esPC && <LecturaBilleteras libroId={libro.id} />}
       <Cajon icono={CalendarClock} titulo="Lo que toca pagar o cobrar" resumen={resumenToca} contador={tocan.length} urgente={vencidos > 0}
         abierto={cajon === 'toca'} onAlternar={() => alternar('toca')}>
         <LoQueToca plan={planHoy} puedeEditar={puedeEditar} onRegistrar={registrarLinea} onVerPlan={() => irA('plan')} />
@@ -1376,48 +1376,99 @@ function Acceso({ libroId, miId }: { libroId: string; miId: string }) {
  */
 function LecturaBilleteras({ libroId }: { libroId: string }) {
   const [estado, setEstado] = useState(estadoLecturaFinanzas);
+  const [permiso, setPermiso] = useState(lectorConPermiso);
   const [cambiando, setCambiando] = useState(false);
-  if (estado === 'sin_app') return null;
-  if (estado === 'actualizar') {
+
+  // Al volver de los ajustes de Android se revisa otra vez el permiso.
+  useEffect(() => {
+    const revisar = () => { setEstado(estadoLecturaFinanzas()); setPermiso(lectorConPermiso()); };
+    window.addEventListener('focus', revisar);
+    document.addEventListener('visibilitychange', revisar);
+    return () => { window.removeEventListener('focus', revisar); document.removeEventListener('visibilitychange', revisar); };
+  }, []);
+
+  if (estado === 'sin_app' || estado === 'actualizar') {
     return (
-      <Tarjeta>
-        <Titulo icono={Smartphone}>Anotar solo lo de tus billeteras</Titulo>
-        <p className="text-slate-400 text-xs">Actualiza la app Codec POS de este celular para que lo que recibes y envías se anote solo.</p>
-        <a href="https://pos.codecstudio.online/descargas/codec-pos-verify.apk" className="mt-3 inline-flex h-10 px-4 rounded-xl bg-emerald-500 text-white text-sm font-bold items-center">Descargar la versión nueva</a>
-      </Tarjeta>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex items-center gap-3">
+        <span className="h-10 w-10 rounded-xl bg-slate-800 text-emerald-400 flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></span>
+        <div className="flex-1 min-w-0">
+          <p className="text-white text-sm font-bold">Que se anote solo</p>
+          <p className="text-slate-400 text-xs">
+            {estado === 'actualizar'
+              ? 'Actualiza la app Codec POS de este celular para leer Nu, Nequi, Global66 y tus bancos.'
+              : 'Abre Mis finanzas en la app Codec POS para Android y activa la lectura de Nu, Nequi, Global66 y tus bancos.'}
+          </p>
+        </div>
+        <a href="https://pos.codecstudio.online/descargas/codec-pos-verify.apk" className="h-10 px-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center shrink-0">Descargar</a>
+      </div>
     );
   }
+
   const activa = estado === 'activa';
   const alternar = async () => {
     setCambiando(true);
     try {
       if (activa) {
         desactivarLecturaFinanzas();
-        toast.success('Este celular ya no anota tus billeteras');
+        toast.success('Este celular ya no anota tus notificaciones');
       } else {
         const token = await tokenAvisos(libroId);
         if (!activarLecturaFinanzas(token)) throw new Error('La app no respondió');
-        toast.success('Listo: lo que entre y salga de tus billeteras se anota solo', { description: 'Lo ves aquí en «por revisar».' });
+        if (lectorConPermiso() === false) {
+          toast.success('Casi listo: dale permiso a Codec POS para leer notificaciones', { description: 'Se abre la pantalla de Android; activa Codec POS y vuelve aquí.' });
+          abrirAjustesNotificacionesAndroid();
+        } else {
+          toast.success('Listo: lo que entre y salga de tus billeteras se anota solo', { description: 'Te llega a «por revisar» para confirmar la categoría.' });
+        }
       }
       setEstado(estadoLecturaFinanzas());
+      setPermiso(lectorConPermiso());
     } catch (e: any) {
       toast.error('No se pudo cambiar', { description: e?.message });
     }
     setCambiando(false);
   };
-  return (
-    <Tarjeta className={activa ? 'border-emerald-500/40' : ''}>
-      <div className="flex items-center gap-3">
-        <Smartphone className={`w-5 h-5 shrink-0 ${activa ? 'text-emerald-400' : 'text-slate-500'}`} />
+
+  if (!activa) {
+    return (
+      <button onClick={alternar} disabled={cambiando}
+        className="w-full rounded-2xl p-4 bg-gradient-to-r from-violet-500 to-purple-600 shadow-lg shadow-violet-900/30 flex items-center gap-3 text-left disabled:opacity-70 active:scale-[0.99]">
+        <span className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.18)' }}>
+          {cambiando ? <Loader2 className="w-5 h-5 text-white animate-spin" /> : <BellRing className="w-5 h-5 text-white" />}
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-white text-sm font-black">Activar lectura de notificaciones</span>
+          <span className="block text-white/80 text-xs">Anota solo lo que gastas y recibes en Nu, Nequi, Daviplata, Global66 y tus bancos. Solo en Mis finanzas.</span>
+        </span>
+        <ChevronRight className="w-5 h-5 text-white shrink-0" />
+      </button>
+    );
+  }
+
+  if (permiso === false) {
+    return (
+      <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex items-center gap-3">
+        <TriangleAlert className="w-5 h-5 text-amber-400 shrink-0" />
         <div className="flex-1 min-w-0">
-          <p className="text-white font-bold text-sm">Anotar solo lo de mis billeteras</p>
-          <p className="text-slate-500 text-[11px]">{activa ? 'Encendido: lo que recibes y lo que envías o pagas desde este celular se anota en el mes.' : 'Lee los avisos de Nequi, Daviplata, Nu, Global66 y tus bancos en este celular.'}</p>
+          <p className="text-white text-sm font-bold">Falta un permiso</p>
+          <p className="text-slate-400 text-xs">Android no deja leer tus notificaciones. Activa Codec POS en la lista y vuelve.</p>
         </div>
-        <button type="button" role="switch" aria-checked={activa} aria-label="Anotar billeteras" disabled={cambiando} onClick={alternar}
-          className={`relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-60 ${activa ? 'bg-emerald-500' : 'bg-slate-700'}`}>
-          <span className={`absolute top-1 w-5 h-5 rounded-full transition-all ${activa ? 'left-6' : 'left-1'}`} style={{ background: '#ffffff' }} />
-        </button>
+        <button onClick={abrirAjustesNotificacionesAndroid} className="h-10 px-3 rounded-xl bg-amber-500 text-white text-xs font-bold shrink-0">Dar permiso</button>
       </div>
-    </Tarjeta>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 flex items-center gap-3">
+      <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
+      <div className="flex-1 min-w-0">
+        <p className="text-white text-sm font-bold">Leyendo tus notificaciones</p>
+        <p className="text-slate-400 text-[11px] truncate">Nu, Nequi, Daviplata, Global66 y bancos: se anota solo</p>
+      </div>
+      <button type="button" role="switch" aria-checked={activa} aria-label="Leer notificaciones" disabled={cambiando} onClick={alternar}
+        className="relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-60 bg-emerald-500">
+        <span className="absolute top-1 left-6 w-5 h-5 rounded-full transition-all" style={{ background: '#ffffff' }} />
+      </button>
+    </div>
   );
 }

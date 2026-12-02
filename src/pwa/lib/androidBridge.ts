@@ -38,6 +38,7 @@ interface AndroidCodecVerifyBridge {
   activarFinanzas?(token: string): void;
   desactivarFinanzas?(): void;
   finanzasActivas?(): boolean;
+  lectorConPermiso?(): boolean;
 }
 
 declare global {
@@ -213,6 +214,13 @@ export function estadoLecturaFinanzas(): 'sin_app' | 'actualizar' | 'activa' | '
 
 export function activarLecturaFinanzas(token: string): boolean {
   try { getBridge()?.activarFinanzas?.(token); return true; } catch { return false; }
+}
+
+/** ¿La app tiene permiso de leer notificaciones? null: la app es vieja y no lo sabe decir. */
+export function lectorConPermiso(): boolean | null {
+  const b = getBridge();
+  if (typeof b?.lectorConPermiso !== 'function') return null;
+  try { return !!b.lectorConPermiso(); } catch { return null; }
 }
 
 export function desactivarLecturaFinanzas(): void {

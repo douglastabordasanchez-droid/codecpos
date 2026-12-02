@@ -77,6 +77,10 @@ class AndroidNotificationBridge(
     @JavascriptInterface
     fun finanzasActivas(): Boolean = !prefs.finanzasToken.isNullOrBlank()
 
+    /** Desde la 1.5.2: ¿Android deja a Codec Verify leer las notificaciones? Sin eso no se anota nada. */
+    @JavascriptInterface
+    fun lectorConPermiso(): Boolean = GuardianEscuchaService.tienePermiso(context.applicationContext)
+
     // 🔧 UX: antes había un ícono flotante propio (⚙️) además de la sección
     // "Automatización de pagos" de Configuración en la PWA — dos lugares de
     // ajustes confundían. Ahora Configuración tiene un botón que llama a
