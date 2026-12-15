@@ -27,15 +27,23 @@ const REGLAS: Array<[RegExp, string]> = [
   [/\b(pan|baguette|tostada|tostadas|mogolla|calado)\b/, '🍞'],
   [/\b(sandwich|sanduche|emparedado)\b/, '🥪'],
   [/\b(hamburguesa)\b/, '🍔'],
-  [/\b(perro caliente|hot ?dog|salchicha|chorizo|butifarra)\b/, '🌭'],
+  [/\b(perro caliente|hot ?dog|salchichas?|chorizos?|butifarras?)\b/, '🌭'],
   [/\b(pizza)\b/, '🍕'],
   [/\b(papas? fritas|papa francesa|francesa)\b/, '🍟'],
-  [/\b(pollo|alitas|pechuga)\b/, '🍗'],
-  [/\b(carne|res|cerdo|chicharron|costilla|lomo|churrasco|sobrebarriga)\b/, '🥩'],
+  [/\b(pollo|alitas|pechugas?|nuggets?)\b/, '🍗'],
+  [/\b(tocineta|tocino|bacon)\b/, '🥓'],
+  [/\b(picada|picadas|plato mixto)\b/, '🍖'],
+  [/\b(carne|res|cerdo|chicharron|chicharrones|costillas?|lomo|churrasco|sobrebarriga|punta (de )?anca|baby beef)\b/, '🥩'],
   [/\b(pescado|mojarra|trucha|bagre)\b/, '🐟'],
   [/\b(arroz)\b/, '🍚'],
   [/\b(pasta|espagueti|spaghetti|lasana)\b/, '🍝'],
-  [/\b(ensalada|verdura|vegetales)\b/, '🥗'],
+  [/\b(ensalada|verdura|vegetales|veggie)\b/, '🥗'],
+  [/\b(guacamole|aguacate)\b/, '🥑'],
+  [/\b(pico de gallo|pico gallo|tomate)\b/, '🍅'],
+  [/\b(aros de cebolla|cebolla)\b/, '🧅'],
+  [/\b(mazorcada|mazorca|maiz|choclo)\b/, '🌽'],
+  [/\b(nachos|tacos?|burritos?|quesadillas?)\b/, '🌮'],
+  [/\b(desechable|desechables|para llevar)\b/, '🥡'],
   [/\b(torta|tortas|pastel de cumpleanos|cheesecake|tres leches|porcion)\b/, '🍰'],
   [/\b(ponque|ponques|cupcake|mantecada|muffin|brownie)\b/, '🧁'],
   [/\b(galleta|galletas|cookie)\b/, '🍪'],
@@ -49,7 +57,7 @@ const REGLAS: Array<[RegExp, string]> = [
   [/\b(naranja|mandarina)\b/, '🍊'],
   [/\b(limonada|limon)\b/, '🍋'],
   [/\b(mango)\b/, '🥭'],
-  [/\b(banano|banana|platano|maduro|patacon)\b/, '🍌'],
+  [/\b(banano|banana|platano|maduro|maduritos|patacon|patacones)\b/, '🍌'],
   [/\b(pina)\b/, '🍍'],
   [/\b(sandia|patilla)\b/, '🍉'],
   [/\b(manzana)\b/, '🍎'],
@@ -58,11 +66,12 @@ const REGLAS: Array<[RegExp, string]> = [
   [/\b(fruta|frutas|salpicon|ensalada de frutas)\b/, '🍓'],
   [/\b(kumis|yogurt|yogur|leche|avena|kefir|lacteo)\b/, '🥛'],
   [/\b(agua|cristal|brisa|manantial)\b/, '💧'],
-  [/\b(cerveza|aguila|poker|club colombia|costena)\b/, '🍺'],
+  [/\b(cervezas?|aguila|poker|club colombia|costena|corona|coronita|heineken|budweiser|stella)\b/, '🍺'],
   [/\b(vino)\b/, '🍷'],
   [/\b(combo|promo|promocion)\b/, '🍱'],
   [/\b(salsa|ketchup|mayonesa)\b/, '🥫'],
-  [/\b(adicional|extra|porcion de)\b/, '➕'],
+  [/\b(adicion|adicional|extra|porcion de)\b/, '➕'],
+  [/\b(papas|papitas|cascos)\b/, '🍟'],
 ];
 
 // Papelería, piñatería, fiestas, juguetería y misceláneas. Van antes que las
@@ -123,16 +132,54 @@ const REGLAS_TIENDA: Array<[RegExp, string]> = [
   [/\b(dulceria|confiteria)\b/, '🍬'],
 ];
 
+// Platos que dan nombre a toda una sección del menú. Si el nombre del producto
+// dice el plato, o la categoría es de ese plato, gana sobre cualquier otra
+// palabra: «H Colombiana combo» en Hamburguesas es una hamburguesa, no una
+// gaseosa Colombiana ni una bandeja de combo, y «H Ranchera» no son huevos.
+const PLATOS_NOMBRE: Array<[RegExp, string]> = [
+  [/\b(hamburguesas?|burgers?|cheeseburgers?)\b/, '🍔'],
+  [/\b(perros? calientes?|hot ?dogs?|choriperros?|salchiperros?)\b/, '🌭'],
+  [/\b(salchipapas?)\b/, '🍟'],
+  [/\b(pizzas?)\b/, '🍕'],
+];
+const PLATOS_CATEGORIA: Array<[RegExp, string]> = [
+  ...PLATOS_NOMBRE,
+  [/\b(perros?)\b/, '🌭'],
+  [/\b(papas|papitas)\b/, '🍟'],
+  [/\b(alitas|wings)\b/, '🍗'],
+  [/\b(empanadas?)\b/, '🥟'],
+  [/\b(sandwich(es)?|sanduches?)\b/, '🥪'],
+  [/\b(helados?|heladeria)\b/, '🍨'],
+];
+// En una tienda de mascotas la categoría «Perros» es para perros de verdad.
+const MASCOTAS = /\b(concentrado|collar|correa|arena|shampoo|champu|purina|dog ?chow|pedigree|chunky|cama|guacal|pipeta|desparasit|vacuna|juguete|mordedor)\b/;
+
+// Respaldo por categoría cuando el nombre no dice nada.
+const CATEGORIAS_GENERALES: Array<[RegExp, string]> = [
+  [/\b(bebidas?|gaseosas?|refrescos?)\b/, '🥤'],
+  [/\b(adiciones|adicionales|extras|toppings)\b/, '➕'],
+  [/\b(parrilla|asados?|carnes)\b/, '🥩'],
+  [/\b(combos?)\b/, '🍱'],
+];
+
+const buscar = (reglas: Array<[RegExp, string]>, texto: string) => {
+  for (const [re, emoji] of reglas) if (re.test(texto)) return emoji;
+  return null;
+};
+
 /** Emoji que mejor representa el producto; si nada coincide, el de su categoría o el que se indique. */
 export function emojiParaProducto(nombre: string, categoria?: string, porDefecto = '🍽️'): string {
   const n = ` ${quitarTildes(nombre || '')} `;
-  for (const [re, emoji] of REGLAS_TIENDA) if (re.test(n)) return emoji;
-  for (const [re, emoji] of REGLAS) if (re.test(n)) return emoji;
-  if (categoria) {
-    const c = ` ${quitarTildes(categoria)} `;
-    for (const [re, emoji] of REGLAS_TIENDA) if (re.test(c)) return emoji;
-    for (const [re, emoji] of REGLAS) if (re.test(c)) return emoji;
+  const c = categoria ? ` ${quitarTildes(categoria)} ` : '';
+  const platoNombre = buscar(PLATOS_NOMBRE, n);
+  if (platoNombre) return platoNombre;
+  if (c && !MASCOTAS.test(n)) {
+    const platoCategoria = buscar(PLATOS_CATEGORIA, c);
+    if (platoCategoria) return platoCategoria;
   }
+  const porNombre = buscar(REGLAS_TIENDA, n) || buscar(REGLAS, n);
+  if (porNombre) return porNombre;
+  if (c) return buscar(REGLAS_TIENDA, c) || buscar(REGLAS, c) || buscar(CATEGORIAS_GENERALES, c) || porDefecto;
   return porDefecto;
 }
 

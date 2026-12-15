@@ -148,7 +148,7 @@ export function ModoFacilTienda(p: Props) {
     }
     return [...cuenta.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
-      .map(([nombre], i) => ({ nombre, color: COLORES[i % COLORES.length], emoji: emojiParaProducto(nombre, undefined, '🛍️') }));
+      .map(([nombre], i) => ({ nombre, color: COLORES[i % COLORES.length], emoji: emojiParaProducto(nombre, nombre, '🛍️') }));
   }, [productos]);
 
   const top = useMemo(() => masVendidos(productos, puntaje, 40), [productos, puntaje]);
