@@ -87,6 +87,8 @@ export interface VentaItem {
   cantidad: number;
   precio: number;
   precioVenta: number; // Precio de venta unitario
+  /** Promoción de precio por cantidad que se aplicó (ej. «5 lb por $20.000»). */
+  promocion?: string;
   precioCompra: number; // Precio de compra unitario (para utilidad)
   subtotal: number;
   categoria: string;

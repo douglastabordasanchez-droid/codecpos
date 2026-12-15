@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { cantidadParaGuardar, porcentajeAhorro, precioUnitarioPromo, promoParaProducto, textoPromo } from './promoPrecioCantidad';
+import type { Promocion } from './promocionesService';
+
+const base = (cambios: Partial<Promocion> = {}): Promocion => ({
+  id: 'P1', nombre: 'Pernil 5 lb por $20.000', descripcion: '', tipo: 'precio_cantidad', aplicaA: 'productos',
+  productos: ['pernil'], cantidadMinima: 5, valorDescuento: 20000, fechaInicio: '2026-01-01T00:00:00', fechaFin: '2027-01-01T00:00:00',
+  activa: true, usosActuales: 0, prioridad: 1, acumulable: false, ventasGeneradas: 0, descuentoTotalOtorgado: 0,
+  fechaCreacion: '2026-12-15', creadoPor: 'prueba', ...cambios,
+});
+const hoy = new Date('2026-12-15T10:00:00');
+
+describe('precio por cantidad', () => {
+  it('la libra de pernil a 5.000, 5 libras por 20.000', () => {
+    expect(promoParaProducto('pernil', 5, 5000, [base()], hoy)?.precioUnitario).toBe(4000);
+  });
+  it('con más libras cada una sigue a 4.000', () => {
+    expect(promoParaProducto('pernil', 7, 5000, [base()], hoy)?.precioUnitario).toBe(4000);
+    expect(promoParaProducto('pernil', 5.3, 5000, [base()], hoy)?.precioUnitario).toBe(4000);
+  });
+  it('con menos de 5 libras va al precio normal', () => {
+    expect(promoParaProducto('pernil', 4.5, 5000, [base()], hoy)).toBeNull();
+  });
+  it('acepta el peso de la báscula apenas por debajo', () => {
+    expect(promoParaProducto('pernil', 4.9996, 5000, [base()], hoy)).not.toBeNull();
+  });
+  it('no aplica a otro producto, inactiva o vencida', () => {
+    expect(promoParaProducto('queso', 5, 5000, [base()], hoy)).toBeNull();
+    expect(promoParaProducto('pernil', 5, 5000, [base({ activa: false })], hoy)).toBeNull();
+    expect(promoParaProducto('pernil', 5, 5000, [base({ fechaFin: '2026-12-01T00:00:00' })], hoy)).toBeNull();
+  });
+  it('si hay dos, gana la más barata', () => {
+    const otra = base({ id: 'P2', cantidadMinima: 10, valorDescuento: 35000 });
+    expect(promoParaProducto('pernil', 10, 5000, [base(), otra], hoy)?.promocionId).toBe('P2');
+    expect(promoParaProducto('pernil', 6, 5000, [base(), otra], hoy)?.promocionId).toBe('P1');
+  });
+  it('no sube el precio si la promo es más cara', () => {
+    expect(promoParaProducto('pernil', 5, 3000, [base()], hoy)).toBeNull();
+  });
+  it('pernil pesado en la báscula: 5 libras son 2,5 kg y el kilo a 10.000', () => {
+    const porPeso = base({ cantidadMinima: cantidadParaGuardar(5, 'libra'), unidadCantidad: 'libra' });
+    expect(promoParaProducto('pernil', 2.5, 10000, [porPeso], hoy)?.precioUnitario).toBe(8000);
+    expect(promoParaProducto('pernil', 2.2, 10000, [porPeso], hoy)).toBeNull();
+  });
+  it('porcentaje y texto', () => {
+    expect(porcentajeAhorro(5000, 5, 20000)).toBe(20);
+    expect(precioUnitarioPromo(3, 10000)).toBe(3333);
+    expect(textoPromo({ cantidad: 5, precioPaquete: 20000 })).toBe('5 por $20.000');
+    expect(textoPromo({ cantidad: 2.5, precioPaquete: 20000, unidadCantidad: 'libra' })).toBe('5 lb por $20.000');
+  });
+});

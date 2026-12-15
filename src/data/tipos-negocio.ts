@@ -6,7 +6,7 @@ export interface TipoNegocio {
   categorias: string[];
   atributosEspeciales: string[];
   iva?: {
-    sugerencia: 'exento' | 'normal' | 'reducido';
+    sugerencia: 'exento' | 'normal' | 'reducido' | 'mixto';
     productos_exentos?: string[];
   };
 }
@@ -193,6 +193,36 @@ export const TIPOS_NEGOCIO: Record<string, TipoNegocio> = {
     atributosEspeciales: ['peso', 'fechaVencimiento', 'corte', 'origen'],
     iva: {
       sugerencia: 'exento',
+    },
+  },
+
+  salsamentaria: {
+    id: 'salsamentaria',
+    nombre: 'Salsamentaria / Avícola',
+    icono: 'Drumstick',
+    categorias: [
+      'Pollo',
+      'Huevos',
+      'Quesos',
+      'Lácteos',
+      'Arepas',
+      'Carnes frías',
+      'Embutidos',
+      'Cerdo',
+      'Res',
+      'Congelados',
+      'Salsas y aderezos',
+      'Panadería',
+      'Bebidas',
+      'Abarrotes',
+      'Desechables',
+    ],
+    atributosEspeciales: ['peso', 'fechaVencimiento', 'lote'],
+    iva: {
+      sugerencia: 'mixto',
+      // Pollo, huevos, queso fresco, arepas y carnes van sin IVA; embutidos,
+      // salsas y bebidas suelen llevarlo.
+      productos_exentos: ['pollo', 'huevo', 'queso', 'lacteo', 'arepa', 'cerdo', 'res', 'carne'],
     },
   },
 
@@ -492,6 +522,7 @@ export function normalizarTipoNegocio(valor?: string | null): string {
   const alias: Record<string, string> = {
     retail: 'minimercado', farmacia: 'drogueria', tienda_ropa: 'ropa', miscelanea: 'minimercado', deposito: 'ferreteria',
     servicios: 'minimercado', otros: 'minimercado', licoreria: 'licores', 'tienda de barrio': 'minimercado',
+    salsamentaria: 'salsamentaria', avicola: 'salsamentaria', 'salsamentaria avicola': 'salsamentaria', 'avicola y salsamentaria': 'salsamentaria',
   };
   return alias[v] || v;
 }

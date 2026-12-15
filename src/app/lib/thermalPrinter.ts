@@ -77,6 +77,10 @@ export interface TicketData {
     total: number;
     talla?: string;
     color?: string;
+    /** Promoción aplicada (ej. «5 lb por $20.000»). */
+    promocion?: string;
+    /** Precio normal antes de la promoción. */
+    precioNormal?: number;
   }>;
   subtotal: number;
   impuestos?: number;
@@ -683,6 +687,10 @@ export class ThermalPrinter {
           this.wrapText(variante, this.maxChars - indent.length).forEach((line) => bytes.push(...this.addLine(`${indent}${line}`)));
         }
         bytes.push(...this.addLine(`${indent}${this.formatMoney(item.precio)} c/u`));
+        if (item.promocion) {
+          const texto = `Promo ${item.promocion}${item.precioNormal ? ` (antes ${this.formatMoney(item.precioNormal)})` : ''}`;
+          this.wrapText(texto, this.maxChars - indent.length).forEach((line) => bytes.push(...this.addLine(`${indent}${line}`)));
+        }
       }
 
       bytes.push(...this.addSeparator('='));
@@ -693,15 +701,13 @@ export class ThermalPrinter {
       if (data.impuestos) {
         bytes.push(...this.addColumns(`IVA (${data.porcentajeIVA || 19}%):`, this.formatMoney(data.impuestos)));
       }
-      if (data.descuento) {
-        bytes.push(...this.addColumns('Descuento:', '-' + this.formatMoney(data.descuento)));
-      }
       if (data.propina !== undefined) {
         bytes.push(...this.addColumns(data.porcentajePropinaSugerido ? `Propina (${data.porcentajePropinaSugerido}%):` : 'Propina:', this.formatMoney(data.propina)));
       }
 
       bytes.push(...this.commands.boldOn());
       bytes.push(...this.addColumns('TOTAL:', this.formatMoney(data.total)));
+      if (data.descuento) bytes.push(...this.addLine(`Te ahorraste ${this.formatMoney(data.descuento)}`));
       bytes.push(...this.commands.boldOff());
 
       if (data.metodoPago) {
@@ -1336,7 +1342,9 @@ export async function printSaleReceipt(
     items: venta.items.map((item) => ({
       nombre: item.nombre,
       cantidad: item.cantidad,
-      precio: item.precio,
+      precio: (item as any).precioVenta ?? item.precio,
+      precioNormal: item.precio,
+      promocion: (item as any).promocion,
       total: item.subtotal,
       talla: item.talla,
       color: item.color,

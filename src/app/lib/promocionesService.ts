@@ -10,7 +10,7 @@ export interface Promocion {
   id: string;
   nombre: string;
   descripcion: string;
-  tipo: 'porcentaje' | 'monto_fijo' | '2x1' | '3x2' | 'combo' | 'regalo_producto';
+  tipo: 'porcentaje' | 'monto_fijo' | '2x1' | '3x2' | 'combo' | 'regalo_producto' | 'precio_cantidad';
 
   // Código escaneable (EAN-8 generado automáticamente)
   codigoPromo?: string;
@@ -33,6 +33,8 @@ export interface Promocion {
   // Requisitos
   montoMinimo?: number;
   cantidadMinima?: number;
+  /** Para «precio por cantidad»: cómo se escribió la cantidad (los pesados se guardan en kilos). */
+  unidadCantidad?: 'unidad' | 'libra' | 'kilo';
   diasSemana?: number[]; // 0=Domingo, 1=Lunes, etc.
   horaInicio?: string; // "09:00"
   horaFin?: string; // "18:00"
@@ -185,6 +187,7 @@ export async function crearPromocion(data: Partial<Promocion>): Promise<Promocio
       clienteId: data.clienteId,
       montoMinimo: data.montoMinimo,
       cantidadMinima: data.cantidadMinima,
+      unidadCantidad: data.unidadCantidad,
       diasSemana: data.diasSemana,
       horaInicio: data.horaInicio,
       horaFin: data.horaFin,

@@ -101,6 +101,7 @@ import {
   type Cliente,
 } from '../../lib/fidelizacionService';
 import { buscarPorCodigoBarras } from '../../lib/promocionesService';
+import { promoParaProducto, textoPromo, type PromoCantidadAplicada } from '../../lib/promoPrecioCantidad';
 import { suscribirCodigosEscaneados } from '../../lib/supabase/scanBroadcast';
 import { getLinkedClienteId } from '../../lib/supabase/tenantLink';
 import { emitirFacturaDianDirecto, precalentarEmisionDian } from '../../lib/dian/emitirFacturaDian';
@@ -257,10 +258,26 @@ function precioCatalogoConMods(item: ItemCarrito): number {
   return (Number(item.producto.precio) || 0) + extraMods;
 }
 
-function calcularDescuentoItem(item: ItemCarrito): number {
-  if (item.precioEditado == null) return 0;
+/** Promoción de precio por cantidad que le toca a la línea (ej. 5 lb de pernil por $20.000), si llega a la cantidad. */
+function promoDeItem(item: ItemCarrito): PromoCantidadAplicada | null {
+  if (item.precioEditado != null) return null; // el precio puesto a mano manda
   const cantidadVenta = item.producto.pesable ? (item.peso || 0) : item.cantidad;
-  return Math.max(0, precioCatalogoConMods(item) - item.precioEditado) * cantidadVenta;
+  return promoParaProducto(item.producto.id, cantidadVenta, Number(item.producto.precio) || 0);
+}
+
+/** Lo que se cobra por unidad: precio a mano, o el de la promoción, o el del catálogo (con sus adiciones). */
+function precioFinalItem(item: ItemCarrito): number {
+  if (item.precioEditado != null) return item.precioEditado;
+  const promo = promoDeItem(item);
+  if (!promo) return precioCatalogoConMods(item);
+  const extraMods = (item.modifiersSeleccionados || []).reduce((s, m) => s + (Number(m.precioVenta) || 0), 0);
+  return promo.precioUnitario + extraMods;
+}
+
+/** Lo que el cliente se ahorra en la línea frente al precio normal (precio a mano o promoción). */
+function calcularDescuentoItem(item: ItemCarrito): number {
+  const cantidadVenta = item.producto.pesable ? (item.peso || 0) : item.cantidad;
+  return Math.round(Math.max(0, precioCatalogoConMods(item) - precioFinalItem(item)) * cantidadVenta);
 }
 
 // 🛒 Carritos recientes — red de seguridad contra un carrito borrado sin
@@ -281,7 +298,7 @@ interface CarritoReciente {
 
 function totalDeCarrito(items: ItemCarrito[]): number {
   return items.reduce((s, it) => {
-    const precioFinal = it.precioEditado ?? precioCatalogoConMods(it);
+    const precioFinal = precioFinalItem(it);
     const cantidadVenta = it.producto.pesable ? (it.peso || 0) : it.cantidad;
     return s + precioFinal * cantidadVenta;
   }, 0);
@@ -1969,7 +1986,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   // Suma de los precios tal como están en el catálogo (o editados).
   const brutoMemo = useMemo(() => {
     return carritoItemsValidos().reduce((total, item) => {
-      const precioFinal = item.precioEditado ?? precioCatalogoConMods(item);
+      const precioFinal = precioFinalItem(item);
       if (item.producto.pesable && item.peso) {
         return total + (precioFinal * item.peso);
       }
@@ -1986,7 +2003,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
     if (ivaIncluidoEnPrecio) {
       const cobradoConIVA = carritoItemsValidos().reduce((total, item) => {
         if (!productoLlevaIVA(item.producto)) return total;
-        const precioFinal = item.precioEditado ?? precioCatalogoConMods(item);
+        const precioFinal = precioFinalItem(item);
         return total + precioFinal * (item.producto.pesable && item.peso ? item.peso : item.cantidad);
       }, 0);
       return Math.round(cobradoConIVA * porcentajeIVA / (100 + porcentajeIVA) * 100) / 100;
@@ -2201,7 +2218,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
         items: carrito.map(item => ({
           ...(function() {
             const cantidadVenta = item.producto.pesable ? (item.peso || 0) : item.cantidad;
-            const precioFinal = item.precioEditado ?? precioCatalogoConMods(item);
+            const precioFinal = precioFinalItem(item);
             return {
               id: item.producto.id,
               codigo: item.producto.codigo,
@@ -2211,6 +2228,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
               cantidad: cantidadVenta,
               precio: item.producto.precio,
               precioVenta: precioFinal,
+              promocion: (() => { const pr = promoDeItem(item); return pr ? textoPromo(pr) : undefined; })(),
               precioCompra: item.producto.costo || 0,
               subtotal: precioFinal * cantidadVenta,
               categoria: item.producto.categoria,
@@ -2729,7 +2747,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
         items: carrito.map(item => ({
           ...(function() {
             const cantidadVenta = item.producto.pesable ? (item.peso || 0) : item.cantidad;
-            const precioFinal = item.precioEditado ?? precioCatalogoConMods(item);
+            const precioFinal = precioFinalItem(item);
             return {
               id: item.producto.id,
               codigo: item.producto.codigo,
@@ -2739,6 +2757,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
               cantidad: cantidadVenta,
               precio: item.producto.precio,
               precioVenta: precioFinal,
+              promocion: (() => { const pr = promoDeItem(item); return pr ? textoPromo(pr) : undefined; })(),
               precioCompra: item.producto.costo || 0,
               subtotal: precioFinal * cantidadVenta,
               categoria: item.producto.categoria,
@@ -2973,7 +2992,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
       const itemsVenta = carrito.map(item => ({
         ...(function() {
           const cantidadVenta = item.producto.pesable ? (item.peso || 0) : item.cantidad;
-          const precioFinal = item.precioEditado ?? precioCatalogoConMods(item);
+          const precioFinal = precioFinalItem(item);
           return {
             id: item.producto.id,
             codigo: item.producto.codigo,
@@ -2983,6 +3002,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
             cantidad: cantidadVenta,
             precio: item.producto.precio,
             precioVenta: precioFinal,
+            promocion: (() => { const pr = promoDeItem(item); return pr ? textoPromo(pr) : undefined; })(),
             precioCompra: item.producto.costo || 0,
             subtotal: precioFinal * cantidadVenta,
             categoria: item.producto.categoria,
@@ -3246,7 +3266,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   );
   const carritoModoFacil = modoFacilTienda
     ? carrito.map((it) => {
-      const precioLinea = it.precioEditado ?? precioCatalogoConMods(it);
+      const precioLinea = precioFinalItem(it);
       return { producto: it.producto, cantidad: it.cantidad, subtotal: it.peso ? precioLinea * it.peso : precioLinea * it.cantidad };
     })
     : [];
@@ -3494,7 +3514,9 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                   <div className="space-y-2 pb-2">
                     {carrito.map((item, index) => {
                       const precioCatalogo = precioCatalogoConMods(item);
-                      const precioLinea = item.precioEditado ?? precioCatalogo;
+                      const precioLinea = precioFinalItem(item);
+                      const promoLinea = promoDeItem(item);
+                      const ahorroLinea = promoLinea ? calcularDescuentoItem(item) : 0;
                       const subtotal = item.peso
                         ? precioLinea * item.peso
                         : precioLinea * item.cantidad;
@@ -3545,7 +3567,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                                 <div className="flex items-center gap-2">
                                   <Scale className="w-4 h-4 text-blue-500" />
                                   <span className={`text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                                    {formatoPeso(item.peso)} × ${item.producto.precio.toLocaleString('es-CO')}/kg
+                                    {formatoPeso(item.peso)} × {promoLinea && <span className="line-through opacity-60 mr-1">${precioCatalogo.toLocaleString('es-CO')}</span>}${precioLinea.toLocaleString('es-CO')}/kg
                                   </span>
                                 </div>
                               ) : (
@@ -3646,12 +3668,18 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                                     </div>
                                   ) : (
                                     <span className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-                                      × ${precioCatalogo.toLocaleString('es-CO')}
+                                      {promoLinea && <span className="line-through opacity-60 mr-1">${precioCatalogo.toLocaleString('es-CO')}</span>}
+                                      × ${precioLinea.toLocaleString('es-CO')}
                                     </span>
                                   )}
                                 </div>
                               )}
 
+                              {promoLinea && (
+                                <div className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${darkMode ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-50 text-emerald-700'}`}>
+                                  <Tag className="w-3 h-3" /> Promo {textoPromo(promoLinea)} · ahorra ${ahorroLinea.toLocaleString('es-CO')}
+                                </div>
+                              )}
                               {(item.modifiersSeleccionados || []).length > 0 && (
                                 <div className={`mt-1 text-[11px] ${darkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                                   + {item.modifiersSeleccionados?.map(m => m.nombre).join(', ')}
@@ -4890,7 +4918,9 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                 </button>
               </div>
             ) : feVisor?.venta === ventaActual.numeroFactura && feVisor.estado === 'lista' && facturaDianVista ? (
-              <TirillaFacturaElectronica embebida factura={facturaDianVista} onVerCarta={() => setCartaDianAbierta(true)} />
+              <TirillaFacturaElectronica embebida factura={facturaDianVista} onVerCarta={() => setCartaDianAbierta(true)}
+                ahorro={Number(ventaActual?.descuento) || 0}
+                promociones={Object.fromEntries((ventaActual?.items || []).filter((i: any) => i.promocion).map((i: any) => [i.nombre, i.promocion]))} />
             ) : ticketContenidoListo ? (
               <>
                 {feVisor?.venta === ventaActual.numeroFactura && feVisor.aviso && (

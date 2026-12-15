@@ -21,6 +21,8 @@ import {
   limpiarPromocionesVencidas,
 } from '../lib/promocionesService';
 import { ModalPromocion } from '../components/modals/ModalPromocion';
+import { ModalPromoCantidad } from '../components/modals/ModalPromoCantidad';
+import { cantidadParaMostrar, precioUnitarioPromo, textoPromo, type UnidadPromo } from '../lib/promoPrecioCantidad';
 import { toast } from 'sonner';
 
 export default function PromocionesPage() {
@@ -32,6 +34,8 @@ export default function PromocionesPage() {
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<'todas' | 'activas' | 'inactivas'>('todas');
   const [vista, setVista] = useState<'grid' | 'lista'>('grid');
+  /** Ventana de «precio por cantidad»: null cerrada, 'nueva' o la promoción a editar. */
+  const [promoCantidad, setPromoCantidad] = useState<Promocion | 'nueva' | null>(null);
 
   useEffect(() => {
     cargarDatos();
@@ -105,7 +109,10 @@ export default function PromocionesPage() {
     }
   };
 
+  const porCantidad = promociones.filter((p) => p.tipo === 'precio_cantidad');
+
   const promocionesFiltradas = promociones.filter(p => {
+    if (p.tipo === 'precio_cantidad') return false;
     const matchBusqueda = p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
       p.descripcion.toLowerCase().includes(busqueda.toLowerCase());
     
@@ -122,6 +129,7 @@ export default function PromocionesPage() {
       '3x2': { icon: Package, color: 'from-orange-500 to-red-500', emoji: '🎉', label: '3x2' },
       combo: { icon: Gift, color: 'from-yellow-500 to-orange-500', emoji: '🎪', label: 'Combo' },
       regalo_producto: { icon: Sparkles, color: 'from-pink-500 to-rose-500', emoji: '🎀', label: 'Regalo' },
+      precio_cantidad: { icon: Tag, color: 'from-emerald-500 to-teal-600', emoji: '🏷️', label: 'Por cantidad' },
     };
     return tipos[tipo] || tipos.porcentaje;
   };
@@ -176,10 +184,65 @@ export default function PromocionesPage() {
               className="bg-white text-purple-600 hover:bg-white/90 px-6 py-3 rounded-xl font-bold transition-all shadow-xl flex items-center gap-2"
             >
               <Plus className="w-5 h-5" />
-              Nueva Promoción
+              Otra promoción
+            </button>
+            <button
+              onClick={() => setPromoCantidad('nueva')}
+              className="bg-emerald-500 hover:bg-emerald-400 text-white px-6 py-3 rounded-xl font-bold transition-all shadow-xl flex items-center gap-2"
+            >
+              <Tag className="w-5 h-5" />
+              Promo por cantidad
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Precio por cantidad: la que más se usa, primero y fácil. */}
+      <div className="rounded-3xl bg-white/80 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 className="text-xl font-black text-gray-900 dark:text-white flex items-center gap-2"><Tag className="w-5 h-5 text-emerald-500" /> Precio por cantidad</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Ej: la libra de pernil a $5.000, pero 5 libras por $20.000. La caja la aplica sola y la factura dice cuánto se ahorró el cliente.</p>
+          </div>
+          <button onClick={() => setPromoCantidad('nueva')} className="shrink-0 h-12 px-5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold flex items-center gap-2 shadow-lg">
+            <Plus className="w-5 h-5" /> Nueva
+          </button>
+        </div>
+        {porCantidad.length === 0 ? (
+          <button onClick={() => setPromoCantidad('nueva')} className="w-full rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-500/40 p-6 text-center text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-50 dark:hover:bg-emerald-500/10">
+            Crea tu primera promoción por cantidad
+          </button>
+        ) : (
+          <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            {porCantidad.map((p) => {
+              const unidad = (p.unidadCantidad as UnidadPromo) || 'unidad';
+              const cant = Number(p.cantidadMinima) || 0;
+              const precio = Number(p.valorDescuento) || 0;
+              const cadaUno = precioUnitarioPromo(cantidadParaMostrar(cant, unidad), precio);
+              const producto = p.nombre.split(':')[0];
+              const vigente = estaVigente(p);
+              return (
+                <div key={p.id} className={`rounded-2xl border p-4 ${p.activa && vigente ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/60 dark:bg-emerald-500/5' : 'border-gray-200 dark:border-slate-700 opacity-70'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-black text-gray-900 dark:text-white truncate">{producto}</p>
+                      <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 leading-tight">{textoPromo({ cantidad: cant, precioPaquete: precio, unidadCantidad: unidad })}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Cada {unidad === 'unidad' ? 'unidad' : unidad} a ${cadaUno.toLocaleString('es-CO')}{!vigente ? ' · vencida' : ''}</p>
+                    </div>
+                    <button onClick={() => handleToggle(p.id)} title={p.activa ? 'Apagar' : 'Encender'}
+                      className={`shrink-0 h-8 w-14 rounded-full p-1 transition-colors ${p.activa ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-slate-600'}`}>
+                      <span className={`block h-6 w-6 rounded-full bg-white shadow transition-transform ${p.activa ? 'translate-x-6' : ''}`} />
+                    </button>
+                  </div>
+                  <div className="flex gap-2 mt-3">
+                    <button onClick={() => setPromoCantidad(p)} className="flex-1 h-10 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-sm font-bold text-gray-700 dark:text-gray-200 flex items-center justify-center gap-1.5"><Edit className="w-4 h-4" /> Cambiar</button>
+                    <button onClick={() => handleEliminar(p.id, p.nombre)} className="h-10 w-10 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-rose-500 flex items-center justify-center" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Estadísticas con Glassmorphism */}
@@ -493,6 +556,14 @@ export default function PromocionesPage() {
       )}
 
       {/* Modal */}
+      {promoCantidad && (
+        <ModalPromoCantidad
+          promo={promoCantidad === 'nueva' ? null : promoCantidad}
+          onCerrar={() => setPromoCantidad(null)}
+          onGuardada={() => { setPromoCantidad(null); cargarDatos(); }}
+        />
+      )}
+
       <ModalPromocion
         isOpen={modalOpen}
         onClose={() => {

@@ -20,6 +20,10 @@ export interface ItemTirilla58 {
   subtotal: number;
   talla?: string;
   color?: string;
+  /** Precio con la promoción, si la hubo (precio es el normal). */
+  precioVenta?: number;
+  /** Promoción de precio por cantidad aplicada (ej. «5 lb por $20.000»). */
+  promocion?: string;
 }
 
 export interface VentaTirilla58 {
@@ -86,6 +90,7 @@ export const CSS_TIRILLA_58 = `
   .t58 .doble { border-top: 2px solid #000; margin: 5px 0; height: 0; }
   .t58 .item { margin: 2px 0 3px; }
   .t58 .total { font-size: 15px; font-weight: 700; margin: 2px 0; }
+  .t58 .ahorro { border: 1px dashed #000; padding: 3px 0; margin: 4px 0; font-size: 12px; }
   .t58 .logo { display: block; margin: 0 auto 3px; max-width: 75px; max-height: 28px; object-fit: contain; }
   .t58 .cufe { word-break: break-all; font-size: 8px; }
 `;
@@ -145,7 +150,8 @@ export function htmlTirilla58(venta: VentaTirilla58, cfg: ConfigTirilla58, logoS
     partes.push(
       `<div class="item"><div>${esc(it.nombre)}</div>` +
       (variante ? `<div class="pp">${variante}</div>` : '') +
-      fila(`${cantidad(Number(it.cantidad) || 0)} x ${pesos(it.precio)}`, pesos(it.subtotal), 'p') +
+      fila(`${cantidad(Number(it.cantidad) || 0)} x ${pesos(it.precioVenta ?? it.precio)}`, pesos(it.subtotal), 'p') +
+      (it.promocion ? `<div class="pp b">Promo ${esc(it.promocion)} (antes ${pesos(it.precio)})</div>` : '') +
       '</div>'
     );
   }
@@ -155,11 +161,11 @@ export function htmlTirilla58(venta: VentaTirilla58, cfg: ConfigTirilla58, logoS
     partes.push(fila('Subtotal', pesos(venta.subtotal)));
     partes.push(fila(`IVA (${venta.porcentajeIVA || 19}%)`, pesos(venta.iva)));
   }
-  if (venta.descuento) partes.push(fila('Descuento', `-${pesos(venta.descuento)}`));
   if (venta.propina !== undefined) {
     partes.push(fila(venta.porcentajePropinaSugerido ? `Propina (${venta.porcentajePropinaSugerido}%)` : 'Propina', pesos(venta.propina)));
   }
   partes.push(fila('TOTAL', pesos(venta.total), 'total'));
+  if (venta.descuento) partes.push(`<div class="c b ahorro">¡Te ahorraste ${pesos(venta.descuento)}!</div>`);
   partes.push(fila('Pago', esc(metodo(venta.metodoPago))));
   const m = venta.metodoPago.toLowerCase();
   if (m === 'efectivo') {

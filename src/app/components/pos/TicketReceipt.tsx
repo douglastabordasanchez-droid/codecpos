@@ -42,6 +42,8 @@ interface ItemVenta {
   subtotal: number;
   talla?: string;
   color?: string;
+  precioVenta?: number;
+  promocion?: string;
 }
 
 interface PagoMixto {
@@ -250,9 +252,11 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
       items: venta.items.map((item) => ({
         nombre: item.nombre,
         cantidad: item.cantidad,
-        precio: item.precio,
+        precio: item.precioVenta ?? item.precio,
         subtotal: item.subtotal,
+        promocion: item.promocion,
       })),
+      descuento: venta.descuento,
       subtotal: venta.subtotal,
       iva: venta.iva,
       porcentajeIVA: venta.porcentajeIVA,
@@ -398,8 +402,12 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
       doc.text(`$${item.subtotal.toLocaleString('es-CO')}`, W - 4, y, { align: 'right' });
       y += lineH;
       doc.setFontSize(7);
-      doc.text(`    $${item.precio.toLocaleString('es-CO')} c/u`, 4, y);
+      doc.text(`    $${(item.precioVenta ?? item.precio).toLocaleString('es-CO')} c/u`, 4, y);
       y += lineH - 1;
+      if (item.promocion) {
+        doc.text(`    Promo ${item.promocion} (antes $${item.precio.toLocaleString('es-CO')})`, 4, y);
+        y += lineH - 1;
+      }
     });
 
     separator();
@@ -409,9 +417,6 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
       right('Subtotal:', `$${venta.subtotal.toLocaleString('es-CO')}`);
       right(`IVA (${venta.porcentajeIVA || 19}%):`, `$${venta.iva.toLocaleString('es-CO')}`);
       separator();
-    }
-    if (venta.descuento) {
-      right('Descuento:', `-$${venta.descuento.toLocaleString('es-CO')}`);
     }
     if (venta.propina !== undefined) {
       right(venta.porcentajePropinaSugerido ? `Propina (${venta.porcentajePropinaSugerido}%):` : 'Propina:', `$${venta.propina!.toLocaleString('es-CO')}`);
@@ -718,8 +723,11 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
                       <><span style={{ fontSize: '10px', fontWeight: 'bold' }}>VARIANTE: {item.talla ? `Talla ${item.talla}` : ''}{item.talla && item.color ? ' · ' : ''}{item.color ? `Color ${item.color}` : ''}</span><br /></>
                     )}
                     <span style={{ fontSize: '10px' }}>
-                      ${item.precio.toLocaleString('es-CO')} c/u
+                      ${(item.precioVenta ?? item.precio).toLocaleString('es-CO')} c/u
                     </span>
+                    {item.promocion && (
+                      <><br /><span style={{ fontSize: '10px', fontWeight: 'bold' }}>Promo {item.promocion} (antes ${item.precio.toLocaleString('es-CO')})</span></>
+                    )}
                   </td>
                   <td className="right">${item.subtotal.toLocaleString('es-CO')}</td>
                 </tr>
@@ -748,12 +756,6 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
                   <tr><td colSpan={2}><div className="line"></div></td></tr>
                 </>
               )}
-              {!!venta.descuento && (
-                <tr>
-                  <td>Descuento:</td>
-                  <td className="right">-${venta.descuento.toLocaleString('es-CO')}</td>
-                </tr>
-              )}
               {venta.propina !== undefined && (
                 <tr>
                   <td>{venta.porcentajePropinaSugerido ? `Propina (${venta.porcentajePropinaSugerido}%):` : 'Propina:'}</td>
@@ -764,6 +766,13 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
                 <td>TOTAL:</td>
                 <td className="right">${venta.total.toLocaleString('es-CO')}</td>
               </tr>
+              {!!venta.descuento && (
+                <tr className="bold" style={{ fontSize: '13px' }}>
+                  <td colSpan={2} style={{ textAlign: 'center', border: '1px dashed #000', padding: '3px 0' }}>
+                    ¡Te ahorraste ${venta.descuento.toLocaleString('es-CO')}!
+                  </td>
+                </tr>
+              )}
               <tr>
                 <td>Método de Pago:</td>
                 <td className="right">{labelMetodoPagoTirilla(venta.metodoPago)}</td>

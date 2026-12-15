@@ -61,6 +61,25 @@ const PLANTILLAS_CSV: Record<string, { headers: string[]; ejemplos: string[][] }
       ['7702003003', 'Aceite Premier x 900ml', '80', '8500', '12000', 'Aceites', '20', '2025-06-30'],
     ]
   },
+  salsamentaria: {
+    headers: ['Código', 'Nombre', 'Stock', 'Costo', 'Precio', 'Categoría', 'MinStock', 'FechaVencimiento'],
+    ejemplos: [
+      ['POL001', 'Pollo entero (kilo)', '40', '9000', '12000', 'Pollo', '10', ''],
+      ['POL002', 'Pechuga de pollo (kilo)', '30', '13000', '17000', 'Pollo', '8', ''],
+      ['POL003', 'Alas de pollo (kilo)', '25', '8000', '11000', 'Pollo', '8', ''],
+      ['POL004', 'Muslo contramuslo (kilo)', '25', '9500', '13000', 'Pollo', '8', ''],
+      ['CER001', 'Pernil de cerdo (kilo)', '20', '7000', '10000', 'Cerdo', '5', ''],
+      ['HUE001', 'Huevo AA x 30', '50', '14000', '17000', 'Huevos', '10', '2026-12-30'],
+      ['QUE001', 'Queso campesino (libra)', '30', '7000', '9500', 'Quesos', '8', '2026-12-25'],
+      ['QUE002', 'Queso doble crema (libra)', '20', '9000', '12000', 'Quesos', '5', '2026-12-25'],
+      ['QUE003', 'Cuajada (libra)', '15', '5500', '7500', 'Quesos', '5', '2026-12-22'],
+      ['ARE001', 'Arepa de maíz blanco x 10', '40', '3500', '5000', 'Arepas', '10', '2026-12-20'],
+      ['ARE002', 'Arepa de queso x 5', '30', '4500', '6500', 'Arepas', '8', '2026-12-20'],
+      ['EMB001', 'Salchicha ranchera x 10', '25', '7500', '10500', 'Embutidos', '6', '2027-02-15'],
+      ['EMB002', 'Jamón de cerdo x 250 g', '20', '5500', '7800', 'Carnes frías', '5', '2027-01-30'],
+      ['EMB003', 'Chorizo santarrosano x 5', '20', '8000', '11000', 'Embutidos', '5', '2027-01-30'],
+    ]
+  },
   ropa: {
     headers: ['Código', 'Nombre', 'Stock', 'Costo', 'Precio', 'Categoría', 'MinStock', 'Talla', 'Color'],
     ejemplos: [

@@ -32,6 +32,10 @@ interface Props {
   onCerrar?: () => void;
   /** Abre la factura carta en el visor. */
   onVerCarta: () => void;
+  /** Lo que se ahorró el cliente con promociones o precios rebajados. */
+  ahorro?: number;
+  /** Promociones por nombre de producto (ej. «Pernil» → «5 lb por $20.000»). */
+  promociones?: Record<string, string>;
 }
 
 const CSS = `
@@ -67,7 +71,7 @@ function mesesEntre(desde?: string, hasta?: string): number | null {
   return Math.max(1, Math.round((b - a) / (30.44 * 86_400_000)));
 }
 
-export function TirillaFacturaElectronica({ factura, embebida, onCerrar, onVerCarta }: Props) {
+export function TirillaFacturaElectronica({ factura, embebida, onCerrar, onVerCarta, ahorro, promociones }: Props) {
   const [datos, setDatos] = useState<{ venta: Venta; config: ConfigEmpresa & Record<string, any> } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [imprimiendo, setImprimiendo] = useState(false);
@@ -195,6 +199,7 @@ export function TirillaFacturaElectronica({ factura, embebida, onCerrar, onVerCa
                         <div className="pp">
                           {pesos(it.fiscal?.precioBase ?? it.precio)} c/u · IVA {it.iva ?? 0}%
                         </div>
+                        {promociones?.[it.nombre] && <div className="pp b">Promo {promociones[it.nombre]}</div>}
                       </td>
                       <td className="r p">{pesos(it.fiscal?.total ?? it.subtotal)}</td>
                     </tr>
@@ -213,6 +218,9 @@ export function TirillaFacturaElectronica({ factura, embebida, onCerrar, onVerCa
                     ))
                     : <tr><td>IVA</td><td className="r">{pesos(Number(v.iva) || 0)}</td></tr>}
                   <tr className="b" style={{ fontSize: totalRetenciones > 0 ? 12 : 15 }}><td>TOTAL</td><td className="r">{pesos(v.total)}</td></tr>
+                  {(ahorro || 0) > 0 && (
+                    <tr className="b"><td colSpan={2} className="c" style={{ border: '1px dashed #000', padding: '3px 0', fontSize: 13 }}>¡Te ahorraste {pesos(ahorro || 0)}!</td></tr>
+                  )}
                   {totalRetenciones > 0 && (
                     <>
                       {(v.retenciones || []).map((r) => (
