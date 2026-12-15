@@ -217,6 +217,67 @@ function FilaMovimiento({ m, cuentas, onClick }: { m: MovimientoFinanzas; cuenta
   );
 }
 
+// ── Botones redondos y ventanas que suben desde abajo ─────────────────────
+
+const COLORES_CIRCULO = {
+  rosa: 'from-rose-500 to-pink-600 shadow-rose-500/30',
+  verde: 'from-emerald-500 to-teal-600 shadow-emerald-500/30',
+  azul: 'from-sky-500 to-indigo-600 shadow-sky-500/30',
+  ambar: 'from-amber-400 to-orange-500 shadow-amber-500/30',
+  violeta: 'from-violet-500 to-fuchsia-600 shadow-violet-500/30',
+  pizarra: 'from-slate-700 to-slate-800 shadow-black/30 circulo-pizarra',
+} as const;
+
+/** Botón redondo con el texto debajo; el contador avisa cuántas cosas hay pendientes. */
+function BotonCircular({ icono: Icono, texto, color, contador, urgente, grande, onClick }: {
+  icono: typeof Plus; texto: string; color: keyof typeof COLORES_CIRCULO; contador?: number; urgente?: boolean; grande?: boolean; onClick: () => void;
+}) {
+  const tam = grande ? 'h-16 w-16' : 'h-14 w-14';
+  return (
+    <button type="button" onClick={onClick} className="group flex flex-col items-center gap-1.5 min-w-0 select-none">
+      <span className={`circulo-finanzas relative ${tam} rounded-full bg-gradient-to-br ${COLORES_CIRCULO[color]} shadow-lg ring-1 ring-white/10 flex items-center justify-center text-white transition-transform duration-150 group-active:scale-90`}>
+        <Icono className={grande ? 'w-7 h-7' : 'w-6 h-6'} strokeWidth={2.2} />
+        {!!contador && (
+          <span className={`absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full text-[11px] font-black flex items-center justify-center ring-2 ring-slate-950 ${urgente ? 'bg-rose-500 text-white' : 'bg-white text-slate-900'}`}>
+            {contador > 99 ? '99+' : contador}
+          </span>
+        )}
+      </span>
+      <span className="text-slate-300 text-[11px] font-semibold leading-tight text-center line-clamp-2">{texto}</span>
+    </button>
+  );
+}
+
+/** Ventana que sube desde abajo, con su ícono redondo y botón para cerrar. */
+function HojaSeccion({ titulo, icono: Icono, color, onCerrar, cabecera, children }: {
+  titulo: string; icono: typeof Plus; color: keyof typeof COLORES_CIRCULO; onCerrar: () => void; cabecera?: ReactNode; children: ReactNode;
+}) {
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [onCerrar]);
+  return (
+    <div className="fixed inset-0 z-[45] bg-black/60 backdrop-blur-sm flex items-end sm:items-center sm:justify-center animate-in fade-in duration-200" onClick={onCerrar}>
+      <div
+        className="w-full sm:max-w-xl bg-slate-950 rounded-t-[28px] sm:rounded-[28px] border-t sm:border border-slate-800 max-h-[90vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom duration-300"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur px-5 pt-2.5 pb-3 space-y-3 border-b border-slate-900">
+          <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-700 sm:hidden" />
+          <div className="flex items-center gap-3">
+            <span className={`circulo-finanzas h-10 w-10 rounded-full bg-gradient-to-br ${COLORES_CIRCULO[color]} flex items-center justify-center text-white shrink-0`}><Icono className="w-5 h-5" /></span>
+            <h2 className="flex-1 text-white font-black text-lg truncate">{titulo}</h2>
+            <button onClick={onCerrar} className="h-10 w-10 rounded-full bg-slate-900 border border-slate-800 text-slate-300 flex items-center justify-center" aria-label="Cerrar"><X className="w-5 h-5" /></button>
+          </div>
+          {cabecera}
+        </div>
+        <div className="px-4 pt-3 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 // ── Inicio: cajones que se abren con un toque ─────────────────────────────
 
 /** Un cajón: la cabecera dice qué hay y cuántos; el contenido se abre al tocarla. */
@@ -309,11 +370,11 @@ export default function FinanzasPage() {
   const [pestana, setPestana] = useState<Pestana>('mes');
   const [hoja, setHoja] = useState<HojaAbierta | null>(null);
   const esPC = useIsDesktop();
-  const [resumenAbierto, setResumenAbierto] = useState(false);
-  const [cajon, setCajon] = useState<string | null>(null);
-  const alternar = (id: string) => setCajon((c) => (c === id ? null : id));
-  /** Abre una sección del resumen (en el celular se abre encima). */
-  const irA = (p: Pestana) => { setPestana(p); setResumenAbierto(true); };
+  /** Ventana abierta: una sección del resumen o uno de los cajones del inicio. */
+  const [seccion, setSeccion] = useState<null | Pestana | 'toca' | 'asesor' | 'revisar'>(null);
+  /** Abre una sección: en el PC se ve a la derecha, en el celular sube como ventana. */
+  const irA = (p: Pestana) => { setPestana(p); if (!esPC) setSeccion(p); };
+  const cerrarSeccion = useCallback(() => setSeccion(null), []);
 
   const puedeEditar = !!libro && libro.rol !== 'lector';
 
@@ -802,49 +863,108 @@ export default function FinanzasPage() {
     : `${tocan[0].fijo.nombre}${tocan.length > 1 ? ` y ${tocan.length - 1} más` : ''}`;
   const ultimo = datos.movimientos[0];
 
+  const meDebenPronto = deudas.filter((d) => d.deuda.tipo === 'me_deben' && !d.deuda.saldada && d.saldo > 0)
+    .sort((a, b) => (a.deuda.vence || '9999').localeCompare(b.deuda.vence || '9999'));
+  const anotar = (tipo: TipoMovimiento) => setHoja({ tipo: 'movimiento', mov: { tipo } });
+  /** Botones de secciones: en el PC cambian la vista de la derecha; en el celular abren su ventana. */
+  const abrir = (s: Pestana | 'toca' | 'asesor' | 'revisar') => {
+    if (s === 'toca' || s === 'asesor' || s === 'revisar') return setSeccion(s);
+    setPestana(s);
+    setSeccion(esPC ? null : s);
+  };
+
   const inicio = (
-    <div className="space-y-3">
+    <div className="space-y-5">
       {saldoArriba}
-      {libro && puedeEditar && !esPC && <LecturaBilleteras libroId={libro.id} />}
-      <Cajon icono={CalendarClock} titulo="Lo que toca pagar o cobrar" resumen={resumenToca} contador={tocan.length} urgente={vencidos > 0}
-        abierto={cajon === 'toca'} onAlternar={() => alternar('toca')}>
-        <LoQueToca plan={planHoy} puedeEditar={puedeEditar} onRegistrar={registrarLinea} onVerPlan={() => irA('plan')} />
-      </Cajon>
-      {consejos.length > 0 && (
-        <Cajon icono={Lightbulb} titulo="Tu asesor" resumen={consejos[0].titulo} contador={consejos.length} urgente={alertas > 0}
-          abierto={cajon === 'asesor'} onAlternar={() => alternar('asesor')}>
-          <div className="space-y-2">
-            {consejos.slice(0, 6).map((c) => <TarjetaConsejo key={c.id} c={c} onAccion={puedeEditar ? () => alAccion(c) : undefined} />)}
-          </div>
-          {consejos.length > 6 && <button onClick={() => irA('mes')} className="mt-2 w-full h-10 rounded-xl bg-slate-800 text-emerald-300 text-xs font-bold">Ver los {consejos.length} consejos</button>}
-        </Cajon>
+
+      {/* Lo que más se hace, a un toque. */}
+      {puedeEditar && (
+        <div className="grid grid-cols-4 gap-2 px-1">
+          <BotonCircular icono={ArrowDownRight} texto="Gasto" color="rosa" grande onClick={() => anotar('gasto')} />
+          <BotonCircular icono={ArrowUpRight} texto="Ingreso" color="verde" grande onClick={() => anotar('ingreso')} />
+          <BotonCircular icono={ArrowLeftRight} texto="Mover" color="azul" grande onClick={() => anotar('transferencia')} />
+          <BotonCircular icono={CalendarClock} texto="Pagar o cobrar" color="ambar" grande contador={tocan.length} urgente={vencidos > 0} onClick={() => abrir('toca')} />
+        </div>
       )}
-      {delMes.porRevisar.length > 0 && (
-        <Cajon icono={Inbox} titulo="De tus billeteras, por revisar" resumen="Llegaron solos: revisa la categoría" contador={delMes.porRevisar.length}
-          abierto={cajon === 'revisar'} onAlternar={() => alternar('revisar')}>
-          <div className="divide-y divide-slate-800">
-            {delMes.porRevisar.slice(0, 6).map((m) => (
-              <div key={m.id} className="flex items-center gap-2">
-                <div className="flex-1 min-w-0"><FilaMovimiento m={m} cuentas={nombresCuentas} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} /></div>
-                {puedeEditar && (
-                  <button aria-label="Está bien así" onClick={() => ejecutar(() => fuente().guardar('finanzas_movimientos', libro!.id, { id: m.id, por_revisar: false }), 'Revisado')}
-                    className="h-10 px-3 rounded-xl bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Listo</button>
-                )}
+
+      {/* Lo próximo: lo que vence y lo que te deben, sin abrir nada. */}
+      {(tocan.length > 0 || meDebenPronto.length > 0) && (
+        <button onClick={() => abrir('toca')} className="w-full text-left rounded-3xl border border-slate-800 bg-slate-900/60 p-4 active:scale-[0.99] transition-transform">
+          <p className="text-slate-400 text-[11px] font-bold uppercase tracking-[0.12em] mb-2">Lo próximo</p>
+          <div className="space-y-2">
+            {tocan.slice(0, 3).map((l) => {
+              const ingreso = l.fijo.tipo === 'ingreso';
+              return (
+                <div key={l.fijo.id} className="flex items-center gap-3">
+                  <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${l.vencido ? 'bg-rose-500' : ingreso ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span className="flex-1 min-w-0 text-white text-sm font-semibold truncate">{l.fijo.nombre}</span>
+                  <span className={`text-[11px] shrink-0 ${l.vencido ? 'text-rose-400' : 'text-slate-500'}`}>{l.vencido ? 'Vencido' : l.faltan === 0 ? 'Hoy' : `en ${l.faltan} d`}</span>
+                  <span className={`text-sm font-black tabular-nums shrink-0 ${ingreso ? 'text-emerald-400' : 'text-white'}`}>{money(l.esperado)}</span>
+                </div>
+              );
+            })}
+            {meDebenPronto.slice(0, 2).map(({ deuda, saldo }) => (
+              <div key={deuda.id} className="flex items-center gap-3">
+                <span className="h-2.5 w-2.5 rounded-full shrink-0 bg-sky-400" />
+                <span className="flex-1 min-w-0 text-white text-sm font-semibold truncate">Te debe {deuda.persona}</span>
+                {deuda.vence && <span className="text-[11px] text-slate-500 shrink-0">{fechaCorta(deuda.vence)}</span>}
+                <span className="text-sm font-black tabular-nums shrink-0 text-sky-300">{money(saldo)}</span>
               </div>
             ))}
           </div>
-        </Cajon>
+        </button>
       )}
-      <Cajon icono={ArrowLeftRight} titulo="Lo último que anotaste"
-        resumen={ultimo ? `${ultimo.descripcion || categoriaDe(ultimo.ambito, ultimo.tipo, ultimo.categoria).nombre} · ${money(ultimo.monto)}` : 'Nada todavía: usa el botón +'}
-        abierto={cajon === 'ultimo'} onAlternar={() => alternar('ultimo')}>
-        {datos.movimientos.length === 0 ? <p className="text-slate-500 text-sm">Nada todavía. Toca el botón + para anotar tu primer gasto o ingreso.</p> : (
+
+      {/* Todas las secciones: cada una abre su ventana. */}
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/40 px-2 py-4">
+        <div className="grid grid-cols-4 gap-y-4 gap-x-1">
+          {consejos.length > 0 && <BotonCircular icono={Lightbulb} texto="Asesor" color="violeta" contador={consejos.length} urgente={alertas > 0} onClick={() => abrir('asesor')} />}
+          {delMes.porRevisar.length > 0 && <BotonCircular icono={Inbox} texto="Por revisar" color="ambar" contador={delMes.porRevisar.length} onClick={() => abrir('revisar')} />}
+          <BotonCircular icono={Wallet} texto="Resumen del mes" color="verde" onClick={() => abrir('mes')} />
+          <BotonCircular icono={CalendarClock} texto="Plan del mes" color="pizarra" onClick={() => abrir('plan')} />
+          <BotonCircular icono={ArrowLeftRight} texto="Movimientos" color="pizarra" onClick={() => abrir('movimientos')} />
+          <BotonCircular icono={Landmark} texto="Cuentas" color="pizarra" onClick={() => abrir('cuentas')} />
+          <BotonCircular icono={HandCoins} texto="Metas y deudas" color="pizarra" contador={meDebenPronto.length} onClick={() => abrir('metas')} />
+          <BotonCircular icono={Building2} texto="Empresa" color="pizarra" onClick={() => abrir('empresa')} />
+          {libro?.rol === 'dueno' && <BotonCircular icono={Users} texto="Acceso" color="pizarra" onClick={() => abrir('acceso')} />}
+        </div>
+      </div>
+
+      {libro && puedeEditar && !esPC && <LecturaBilleteras libroId={libro.id} />}
+
+      {/* Lo último, siempre a la vista. */}
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="flex items-center justify-between mb-1">
+          <p className="text-slate-400 text-[11px] font-bold uppercase tracking-[0.12em]">Lo último</p>
+          {datos.movimientos.length > 0 && <button onClick={() => abrir('movimientos')} className="text-emerald-400 text-xs font-bold">Ver todo</button>}
+        </div>
+        {datos.movimientos.length === 0 ? <p className="text-slate-500 text-sm py-2">Nada todavía. Toca Gasto o Ingreso para empezar.</p> : (
           <div className="divide-y divide-slate-800">
-            {datos.movimientos.slice(0, 6).map((m) => <FilaMovimiento key={m.id} m={m} cuentas={nombresCuentas} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} />)}
+            {datos.movimientos.slice(0, 4).map((m) => <FilaMovimiento key={m.id} m={m} cuentas={nombresCuentas} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} />)}
           </div>
         )}
-        <button onClick={() => irA('movimientos')} className="mt-2 w-full h-10 rounded-xl bg-slate-800 text-emerald-300 text-xs font-bold">Ver todos los movimientos</button>
-      </Cajon>
+      </div>
+    </div>
+  );
+
+  /** Contenido de las ventanas que no son pestañas del resumen. */
+  const ventanaToca = <LoQueToca plan={planHoy} puedeEditar={puedeEditar} onRegistrar={(l) => { setSeccion(null); registrarLinea(l); }} onVerPlan={() => abrir('plan')} />;
+  const ventanaAsesor = (
+    <div className="space-y-2">
+      {consejos.map((c) => <TarjetaConsejo key={c.id} c={c} onAccion={puedeEditar ? () => { setSeccion(null); alAccion(c); } : undefined} />)}
+    </div>
+  );
+  const ventanaRevisar = (
+    <div className="divide-y divide-slate-800">
+      {delMes.porRevisar.map((m) => (
+        <div key={m.id} className="flex items-center gap-2">
+          <div className="flex-1 min-w-0"><FilaMovimiento m={m} cuentas={nombresCuentas} onClick={() => puedeEditar && setHoja({ tipo: 'movimiento', mov: m })} /></div>
+          {puedeEditar && (
+            <button aria-label="Está bien así" onClick={() => ejecutar(() => fuente().guardar('finanzas_movimientos', libro!.id, { id: m.id, por_revisar: false }), 'Revisado')}
+              className="h-10 px-3 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Listo</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 
@@ -860,13 +980,28 @@ export default function FinanzasPage() {
         </button>
       )}
       {!esPC && (
-        <button onClick={() => irA(pestana)} className="relative h-11 px-4 rounded-full bg-slate-900 border border-slate-700 text-white text-sm font-bold flex items-center gap-2 shrink-0" aria-label="Abrir el resumen">
-          <LayoutDashboard className="w-4 h-4 text-emerald-400" /> Resumen
-          {alertas > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">{alertas}</span>}
+        <button onClick={() => abrir('mes')} className="relative h-12 w-12 rounded-full bg-slate-900 border border-slate-700 text-emerald-400 flex items-center justify-center shrink-0" aria-label="Resumen del mes">
+          <LayoutDashboard className="w-5 h-5" />
+          {alertas > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-slate-950">{alertas}</span>}
         </button>
       )}
     </div>
   );
+
+  const VENTANAS: Record<NonNullable<typeof seccion>, { titulo: string; icono: typeof Plus; color: keyof typeof COLORES_CIRCULO }> = {
+    toca: { titulo: 'Pagar o cobrar', icono: CalendarClock, color: 'ambar' },
+    asesor: { titulo: 'Tu asesor', icono: Lightbulb, color: 'violeta' },
+    revisar: { titulo: 'Por revisar', icono: Inbox, color: 'ambar' },
+    mes: { titulo: 'Resumen del mes', icono: Wallet, color: 'verde' },
+    plan: { titulo: 'Plan del mes', icono: CalendarClock, color: 'pizarra' },
+    movimientos: { titulo: 'Movimientos', icono: ArrowLeftRight, color: 'azul' },
+    empresa: { titulo: 'Empresa', icono: Building2, color: 'pizarra' },
+    metas: { titulo: 'Metas y deudas', icono: HandCoins, color: 'azul' },
+    cuentas: { titulo: 'Cuentas', icono: Landmark, color: 'verde' },
+    acceso: { titulo: 'Acceso', icono: Users, color: 'pizarra' },
+  };
+  const ventana = seccion ? VENTANAS[seccion] : null;
+  const conMes = seccion && !['toca', 'asesor', 'revisar', 'cuentas', 'acceso'].includes(seccion);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 pb-28">
@@ -892,23 +1027,11 @@ export default function FinanzasPage() {
         </div>
       )}
 
-      {/* En el celular el resumen va guardado detrás de un botón y se abre encima. */}
-      {!esPC && resumenAbierto && !cargando && (
-        <div className="fixed inset-0 z-[45] bg-slate-950 overflow-y-auto">
-          <div className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 space-y-3">
-            <div className="flex items-center gap-3">
-              <button onClick={() => setResumenAbierto(false)} className="h-11 px-4 rounded-full bg-emerald-500 text-white text-sm font-bold flex items-center gap-2" aria-label="Volver a anotar">
-                <ArrowLeft className="w-4 h-4" /> Anotar
-              </button>
-              <p className="text-white font-black text-lg">Resumen</p>
-            </div>
-            {selectorMes}
-          </div>
-          <div className="px-4 pt-3 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-3 max-w-xl mx-auto">
-            {botonesPestana}
-            {contenidoResumen}
-          </div>
-        </div>
+      {/* Cada botón redondo abre su ventana desde abajo (en el PC, solo los cajones del inicio). */}
+      {seccion && ventana && !cargando && (esPC ? ['toca', 'asesor', 'revisar'].includes(seccion) : true) && (
+        <HojaSeccion titulo={ventana.titulo} icono={ventana.icono} color={ventana.color} onCerrar={cerrarSeccion} cabecera={conMes ? selectorMes : undefined}>
+          {seccion === 'toca' ? ventanaToca : seccion === 'asesor' ? ventanaAsesor : seccion === 'revisar' ? ventanaRevisar : contenidoResumen}
+        </HojaSeccion>
       )}
 
       {hoja?.tipo === 'movimiento' && libro && (

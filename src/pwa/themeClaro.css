@@ -174,3 +174,12 @@
 [data-theme='light'] .bg-red-500\/15,
 [data-theme='light'] .bg-red-500\/20 { background-color: #fee2e2 !important; }
 [data-theme='light'] .bg-black\/70 { background-color: rgb(28 25 23 / 0.45) !important; }
+
+/* ---- Mis finanzas: botones redondos grises en claro (blancos con ícono pizarra) ---- */
+[data-theme='light'] .circulo-pizarra {
+  background-image: none !important;
+  background-color: #ffffff !important;
+  color: #334155 !important;
+  box-shadow: 0 6px 16px rgb(15 23 42 / 0.10), inset 0 0 0 1px rgb(15 23 42 / 0.08) !important;
+}
+[data-theme='light'] .circulo-finanzas:not(.circulo-pizarra) { color: #ffffff !important; }
