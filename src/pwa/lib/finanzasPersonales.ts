@@ -837,3 +837,50 @@ export async function quitarAcceso(libroId: string, empleadoId: string): Promise
   const { error } = await cliente().rpc('finanzas_quitar', { p_libro: libroId, p_empleado: empleadoId });
   lanzar(error);
 }
+
+// ── Escáner de facturas ───────────────────────────────────────────────────
+
+export interface FacturaLeida {
+  total: number;
+  fecha: string | null;
+  comercio: string | null;
+  ambito: Ambito;
+  categoria: string;
+  descripcion: string;
+  confianza: 'alta' | 'media' | 'baja';
+}
+
+/** Achica la foto (máximo 1600 px de lado) para que suba rápido y la IA la lea igual de bien. */
+export function fotoParaLeer(archivo: Blob, ladoMaximo = 1600): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, ladoMaximo / Math.max(img.width, img.height));
+      const lienzo = document.createElement('canvas');
+      lienzo.width = Math.round(img.width * escala);
+      lienzo.height = Math.round(img.height * escala);
+      lienzo.getContext('2d')!.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+      URL.revokeObjectURL(url);
+      resolve(lienzo.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo abrir la foto')); };
+    img.src = url;
+  });
+}
+
+/** Manda la foto a la IA y devuelve valor, fecha, comercio y categoría sugeridos. */
+export async function leerFactura(imagen: string): Promise<FacturaLeida> {
+  const solo = (a: Ambito) => CATEGORIAS[a].gasto.map((c) => ({ id: c.id, nombre: c.nombre }));
+  const { data, error } = await cliente().functions.invoke('leer-factura-finanzas', {
+    body: { imageBase64: imagen, categorias: { personal: solo('personal'), empresa: solo('empresa') }, hoy: hoyLocal() },
+  });
+  if (error) throw new Error('No se pudo conectar con el lector de facturas');
+  if (!data?.ok) throw new Error(data?.error || 'No se pudo leer la factura');
+  return data as FacturaLeida;
+}
+
+function hoyLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

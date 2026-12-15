@@ -8,13 +8,13 @@
  * da consejos y recuerda lo que falta anotar. Diezmo sobre lo que te queda
  * a ti y regla 50/50 para la utilidad de la empresa.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router';
 import { toast } from 'sonner';
 import {
   ChevronLeft, ChevronRight, Plus, X, Loader2, Trash2, PiggyBank, Building2, User, Target, HandCoins, CalendarClock, Users,
   Landmark, ArrowDownRight, ArrowUpRight, Smartphone, Inbox, Check, TriangleAlert, BellRing, Lightbulb, CircleCheck, Church,
-  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot, CreditCard, LayoutDashboard, ArrowLeft,
+  Scale, TrendingUp, Wallet, Pencil, ArrowLeftRight, BellDot, CreditCard, LayoutDashboard, ArrowLeft, ScanLine, Camera, Sparkles,
 } from 'lucide-react';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
 import { money } from '../lib/nubeConsultas';
@@ -26,11 +26,11 @@ import {
   CATEGORIAS, CATEGORIA_RETIRO, CATEGORIA_DIEZMO, categoriaDe, mesActual, moverMes, nombreMes, rangoMes, claveMes,
   saldosPorCuenta, resumenDelMes, mesCompleto, estadoDeuda, utilidadEmpresa, cuotaMensualMeta,
   planDelMes, diezmoDelMes, reparto5050, proyeccionCierre, asesor, EVENTO_FINANZAS, tokenAvisos,
-  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso, estadoTarjeta, esTarjeta, USO_SANO_TARJETA,
+  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso, leerFactura, fotoParaLeer, estadoTarjeta, esTarjeta, USO_SANO_TARJETA,
   type PlanDelMes,
   type Ambito, type TipoMovimiento, type LibroFinanzas, type DatosFinanzas, type MovimientoFinanzas, type CuentaFinanzas,
   type DeudaFinanzas, type FijoFinanzas, type MetaFinanzas, type PersonaFinanzas, type RolFinanzas, type Consejo, type LineaPlan,
-  type PropositoCuenta,
+  type PropositoCuenta, type FacturaLeida,
 } from '../lib/finanzasPersonales';
 
 type Pestana = 'mes' | 'plan' | 'movimientos' | 'empresa' | 'metas' | 'cuentas' | 'acceso';
@@ -49,12 +49,14 @@ export interface FuenteFinanzas {
   personas: typeof personas;
   invitar: typeof invitar;
   quitarAcceso: typeof quitarAcceso;
+  /** Lee la foto de una factura con IA (valor, fecha, comercio y categoría). */
+  leerFactura: (imagen: string) => Promise<FacturaLeida>;
   cargarCaja: (clienteId: string, desde: string, hasta: string) => Promise<{ ingresos: number; gastos: number; costo: number; ventas: number }>;
   empleado?: { id: string; cliente_id: string } | null;
 }
 
 const fuenteNube: FuenteFinanzas = {
-  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso,
+  misLibros, cargarDatos, guardar, borrar, personas, invitar, quitarAcceso, leerFactura,
   cargarCaja: async (clienteId, desde, hasta) => {
     const [m, r] = await Promise.all([cargarMovimientos(clienteId, desde, hasta), cargarRentabilidad(clienteId, desde, hasta)]);
     const t = calcularTotales(m);
@@ -350,7 +352,7 @@ const ICONO_PESTANA: Record<Pestana, typeof Plus> = {
 // ── Página ────────────────────────────────────────────────────────────────
 
 type HojaAbierta =
-  | { tipo: 'movimiento'; mov?: Partial<MovimientoFinanzas> }
+  | { tipo: 'movimiento'; mov?: Partial<MovimientoFinanzas>; escanear?: boolean }
   | { tipo: 'presupuesto' }
   | { tipo: 'meta'; meta?: MetaFinanzas; sugerida?: Partial<MetaFinanzas> }
   | { tipo: 'abonarMeta'; meta: MetaFinanzas }
@@ -920,6 +922,7 @@ export default function FinanzasPage() {
         <div className="grid grid-cols-4 gap-y-4 gap-x-1">
           {consejos.length > 0 && <BotonCircular icono={Lightbulb} texto="Asesor" color="violeta" contador={consejos.length} urgente={alertas > 0} onClick={() => abrir('asesor')} />}
           {delMes.porRevisar.length > 0 && <BotonCircular icono={Inbox} texto="Por revisar" color="ambar" contador={delMes.porRevisar.length} onClick={() => abrir('revisar')} />}
+          {puedeEditar && <BotonCircular icono={ScanLine} texto="Escanear factura" color="violeta" onClick={() => setHoja({ tipo: 'movimiento', mov: { tipo: 'gasto' }, escanear: true })} />}
           <BotonCircular icono={Wallet} texto="Resumen del mes" color="verde" onClick={() => abrir('mes')} />
           <BotonCircular icono={CalendarClock} texto="Plan del mes" color="pizarra" onClick={() => abrir('plan')} />
           <BotonCircular icono={ArrowLeftRight} texto="Movimientos" color="pizarra" onClick={() => abrir('movimientos')} />
@@ -1035,7 +1038,7 @@ export default function FinanzasPage() {
       )}
 
       {hoja?.tipo === 'movimiento' && libro && (
-        <FormMovimiento libroId={libro.id} datos={datos} inicial={hoja.mov} onCerrar={() => setHoja(null)} ejecutar={ejecutar} empleadoId={empleado.id} />
+        <FormMovimiento libroId={libro.id} datos={datos} inicial={hoja.mov} escanear={hoja.escanear} onCerrar={() => setHoja(null)} ejecutar={ejecutar} empleadoId={empleado.id} />
       )}
       {hoja?.tipo === 'presupuesto' && libro && <FormPresupuesto libroId={libro.id} onCerrar={() => setHoja(null)} ejecutar={ejecutar} />}
       {hoja?.tipo === 'meta' && libro && <FormMeta libroId={libro.id} meta={hoja.meta} sugerida={hoja.sugerida} onCerrar={() => setHoja(null)} ejecutar={ejecutar} />}
@@ -1165,8 +1168,8 @@ function ListaMovimientos({ datos, mes, cuentas, puedeEditar, onEditar }: { dato
   );
 }
 
-function FormMovimiento({ libroId, datos, inicial, onCerrar, ejecutar, empleadoId }: {
-  libroId: string; datos: DatosFinanzas; inicial?: Partial<MovimientoFinanzas>; onCerrar: () => void; ejecutar: Ejecutar; empleadoId: string;
+function FormMovimiento({ libroId, datos, inicial, escanear, onCerrar, ejecutar, empleadoId }: {
+  libroId: string; datos: DatosFinanzas; inicial?: Partial<MovimientoFinanzas>; escanear?: boolean; onCerrar: () => void; ejecutar: Ejecutar; empleadoId: string;
 }) {
   const cuentasActivas = datos.cuentas.filter((c) => c.activa);
   const [tipo, setTipo] = useState<TipoMovimiento>(inicial?.tipo ?? 'gasto');
@@ -1178,9 +1181,48 @@ function FormMovimiento({ libroId, datos, inicial, onCerrar, ejecutar, empleadoI
   const [fecha, setFecha] = useState(inicial?.fecha ?? hoyISO());
   const [descripcion, setDescripcion] = useState(inicial?.descripcion ?? '');
   const [guardando, setGuardando] = useState(false);
+  const [leyendo, setLeyendo] = useState(false);
+  const [leida, setLeida] = useState<FacturaLeida | null>(null);
+  const [foto, setFoto] = useState<string | null>(null);
+  const camara = useRef<HTMLInputElement>(null);
+  const categoriaLeida = useRef<string | null>(null);
+  const puedeEscanear = !inicial?.id && tipo === 'gasto';
+
+  // Si se abrió con «Escanear factura», la cámara sale de una vez.
+  useEffect(() => { if (escanear) camara.current?.click(); }, [escanear]);
+
+  const alElegirFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = '';
+    if (!archivo) return;
+    setLeyendo(true);
+    setLeida(null);
+    try {
+      const imagen = await fotoParaLeer(archivo);
+      setFoto(imagen);
+      const r = await fuente().leerFactura(imagen);
+      setTipo('gasto');
+      setAmbito(r.ambito);
+      setMonto(r.total);
+      if (r.fecha) setFecha(r.fecha);
+      setDescripcion(r.descripcion);
+      // Si cambia de Personal a Empresa, la categoría se pone cuando ya están las de ese lado.
+      if (r.ambito !== ambito) categoriaLeida.current = r.categoria;
+      setCategoria(r.categoria);
+      setLeida(r);
+      toast.success('Factura leída: revisa y guarda');
+    } catch (err: any) {
+      toast.error('No se pudo leer la factura', { description: err?.message });
+    } finally {
+      setLeyendo(false);
+    }
+  };
 
   const categorias = tipo === 'transferencia' ? [] : CATEGORIAS[ambito][tipo];
   useEffect(() => {
+    const sugerida = categoriaLeida.current;
+    categoriaLeida.current = null;
+    if (sugerida && categorias.some((c) => c.id === sugerida)) { setCategoria(sugerida); return; }
     if (tipo !== 'transferencia' && !categorias.some((c) => c.id === categoria)) setCategoria(categorias[0]?.id ?? 'otros');
   }, [tipo, ambito]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1205,6 +1247,36 @@ function FormMovimiento({ libroId, datos, inicial, onCerrar, ejecutar, empleadoI
   return (
     <Hoja titulo={inicial?.por_revisar ? 'Revisar movimiento' : inicial?.id ? 'Editar movimiento' : 'Anotar'} onCerrar={onCerrar}>
       {inicial?.por_revisar && inicial.descripcion && <p className="text-slate-400 text-xs rounded-xl bg-slate-900 border border-slate-800 p-3 flex gap-2"><Smartphone className="w-4 h-4 shrink-0" /> {inicial.descripcion}</p>}
+      <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden" onChange={alElegirFoto} />
+      {puedeEscanear && (
+        leyendo ? (
+          <div className="rounded-2xl border border-violet-500/40 bg-violet-500/10 p-4 flex items-center gap-3">
+            {foto ? <img src={foto} alt="" className="h-14 w-14 rounded-xl object-cover shrink-0" /> : <span className="h-14 w-14 rounded-xl bg-slate-900 shrink-0" />}
+            <div className="min-w-0">
+              <p className="text-white text-sm font-bold flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin text-violet-300" /> Leyendo la factura</p>
+              <p className="text-slate-400 text-xs">Buscando el total, la fecha y el comercio</p>
+            </div>
+          </div>
+        ) : leida ? (
+          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-center gap-3">
+            {foto && <img src={foto} alt="" className="h-14 w-14 rounded-xl object-cover shrink-0" />}
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-sm font-bold flex items-center gap-1.5"><Sparkles className="w-4 h-4 text-emerald-300" /> {money(leida.total)}{leida.fecha ? ` · ${fechaCorta(leida.fecha)}` : ''}</p>
+              <p className="text-slate-400 text-xs truncate">{leida.comercio || leida.descripcion}{leida.confianza !== 'alta' ? ' · revisa el valor' : ''}</p>
+            </div>
+            <button type="button" onClick={() => camara.current?.click()} className="h-10 px-3 rounded-full bg-slate-900 border border-slate-700 text-slate-200 text-xs font-bold shrink-0">Otra foto</button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => camara.current?.click()}
+            className="w-full rounded-2xl border border-dashed border-violet-500/50 bg-violet-500/10 p-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform">
+            <span className="circulo-finanzas h-12 w-12 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white flex items-center justify-center shrink-0"><Camera className="w-6 h-6" /></span>
+            <span className="min-w-0">
+              <span className="block text-white text-sm font-bold">Escanear factura</span>
+              <span className="block text-slate-400 text-xs">Tómale foto y se llenan el valor, la fecha y la categoría</span>
+            </span>
+          </button>
+        )
+      )}
       <Segmento opciones={[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transferencia', 'Entre cuentas']]} valor={tipo} onCambio={setTipo} />
       {tipo !== 'transferencia' && <Segmento opciones={[['personal', 'Personal'], ['empresa', 'Empresa']]} valor={ambito} onCambio={setAmbito} />}
       <Campo label="Valor"><InputDinero valor={monto} onCambio={setMonto} autoFocus={!inicial?.monto} /></Campo>
