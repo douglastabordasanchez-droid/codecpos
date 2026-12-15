@@ -724,6 +724,23 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
     });
   }, [calcularZoomOptimo, aplicarZoom]);
 
+  // Terminal cuadrada: la caja se diseñó para unos 1366 px de ancho, así que el
+  // zoom es el ancho de la pantalla entre 1366 (1024 → 75 %). En pantalla
+  // completa se gana la barra de tareas y el marco de la ventana.
+  const zoomTerminalCuadrada = useCallback(
+    () => parseFloat(Math.max(0.6, Math.min(1, (window.screen.width || 1366) / 1366)).toFixed(2)),
+    [],
+  );
+  const ajustarTerminalCuadrada = useCallback(async () => {
+    const z = zoomTerminalCuadrada();
+    aplicarZoom(z);
+    try { localStorage.setItem(ZOOM_WELCOMED_KEY, '1'); } catch { /* storage lleno */ }
+    try { await (window as any).electron?.setFullscreen?.(true); } catch { /* fuera de Electron */ }
+    toast.success(`Terminal cuadrada: ${Math.round(z * 100)}% en pantalla completa`, {
+      description: `${window.screen.width}×${window.screen.height}`,
+    });
+  }, [zoomTerminalCuadrada, aplicarZoom]);
+
   // Mostrar bienvenida si es la primera vez (zoom ya aplicado por POSLayoutSidebar via contexto)
   useEffect(() => {
     const welcomed = localStorage.getItem(ZOOM_WELCOMED_KEY);
@@ -5144,6 +5161,20 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                   </button>
                 ))}
               </div>
+
+              {/* Terminal cuadrada (4:3, p. ej. SAT de 1024×768): zoom a la medida del ancho y pantalla completa */}
+              <button
+                type="button"
+                onClick={() => { void ajustarTerminalCuadrada(); setShowZoomPanel(false); }}
+                className={`w-full rounded-2xl py-3 px-4 border-2 text-left flex items-center gap-3 transition-all active:scale-[0.98] ${darkMode ? 'border-slate-700 bg-slate-800 hover:border-violet-500 text-slate-200' : 'border-slate-200 bg-slate-50 hover:border-violet-400 text-slate-700'}`}
+              >
+                <span className={`w-9 h-9 rounded-lg border-2 shrink-0 ${darkMode ? 'border-violet-400' : 'border-violet-500'}`} aria-hidden />
+                <span className="flex-1">
+                  <span className="block font-black text-sm">Terminal cuadrada</span>
+                  <span className={`block text-[11px] ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>Pantallas 4:3 como 1024×768: pantalla completa y zoom a la medida</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-violet-600 text-white">{Math.round(zoomTerminalCuadrada() * 100)}%</span>
+              </button>
 
               {/* Slider fino */}
               <div className="space-y-2">

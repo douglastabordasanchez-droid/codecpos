@@ -9,7 +9,7 @@
  *   - Ícono buscado en múltiples rutas
  */
 
-import { app, BrowserWindow, ipcMain, Notification, shell, Menu, dialog, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Notification, shell, Menu, dialog, session, screen } from 'electron';
 import path       from 'path';
 import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
@@ -1441,11 +1441,17 @@ function createWindow() {
   const preloadPath = findPreload();
   const indexPath  = findIndexHtml();
 
+  // La ventana nunca puede ser más grande que la pantalla. Con un mínimo fijo
+  // de 1100×700, en terminales cuadradas de 1024×768 (SAT y similares) Windows
+  // no la dejaba encoger y la caja quedaba cortada a la derecha con cualquier zoom.
+  let areaPantalla = { width: 1440, height: 900 };
+  try { areaPantalla = screen.getPrimaryDisplay().workAreaSize; } catch { /* sin pantalla: valores por defecto */ }
+  const pantallaPequena = areaPantalla.width < 1280 || areaPantalla.height < 760;
   const winOpts = {
-    width:     1440,
-    height:    900,
-    minWidth:  1100,
-    minHeight: 700,
+    width:     Math.min(1440, areaPantalla.width),
+    height:    Math.min(900, areaPantalla.height),
+    minWidth:  Math.min(1100, areaPantalla.width),
+    minHeight: Math.min(700, areaPantalla.height),
     center:    true,
     webPreferences: {
       preload:             preloadPath,
@@ -1663,6 +1669,8 @@ function createWindow() {
   // veces al día. Se baja a 300ms (suficiente para que no haya parpadeo,
   // sin sumar más de un segundo de espera artificial al arranque).
   mainWindow.once('ready-to-show', () => {
+    // En pantallas pequeñas o cuadradas se abre maximizada para usar toda el área.
+    if (pantallaPequena) { try { mainWindow.maximize(); } catch { /* nada */ } }
     if (splashWindow && !splashWindow.isDestroyed()) {
       setTimeout(() => {
         if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
