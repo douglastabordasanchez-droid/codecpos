@@ -115,7 +115,7 @@ export function ConfiguracionTipoNegocio() {
           type="text"
           value={nombreNegocio}
           onChange={(e) => { setNombreNegocio(e.target.value); setCambiosPendientes(true); }}
-          placeholder="Ej: Mi Minimercado"
+          placeholder="Ej: Mi Negocio"
           className={`w-full px-4 py-3 rounded-xl border-2 transition-all focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 ${
             darkMode
               ? 'bg-slate-900 border-slate-600 text-white'

@@ -296,7 +296,11 @@ export const TIPOS_NEGOCIO: Record<string, TipoNegocio> = {
       'Componentes',
       'Periféricos',
       'Software',
-      'Impresoras y Escáneres',
+      'Impresoras',
+      'Escáneres',
+      'Tintas y tóneres',
+      'Cables y cargadores',
+      'Repuestos',
     ],
     atributosEspeciales: ['marca', 'modelo', 'garantia', 'serial'],
     iva: {
@@ -473,6 +477,20 @@ export function categoriasParaProducto(tipoNegocio: string, categoriaActual?: st
   obtenerCategoriasPorTipo(tipoNegocio).forEach(sumar);
   CATEGORIAS_GENERALES.forEach(sumar);
   categoriasEnUso().forEach(sumar);
+  return [...vistas.values()].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+}
+
+/** Todas las categorías de todos los tipos de negocio y las generales, sin repetidas y en orden. */
+export function categoriasDeTodosLosNegocios(): string[] {
+  const vistas = new Map<string, string>();
+  const sumar = (c?: string) => {
+    const limpio = String(c || '').trim();
+    if (!limpio) return;
+    const clave = limpio.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+    if (!vistas.has(clave)) vistas.set(clave, limpio);
+  };
+  Object.values(TIPOS_NEGOCIO).forEach((t) => (t.categorias || []).forEach(sumar));
+  CATEGORIAS_GENERALES.forEach(sumar);
   return [...vistas.values()].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
 }
 

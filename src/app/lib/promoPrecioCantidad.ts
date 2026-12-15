@@ -104,3 +104,38 @@ export function textoPromo(p: Pick<PromoCantidadAplicada, 'cantidad' | 'precioPa
   const u = unidad === 'libra' ? ' lb' : unidad === 'kilo' ? ' kg' : '';
   return `${cant.toLocaleString('es-CO')}${u} por $${Math.round(p.precioPaquete).toLocaleString('es-CO')}`;
 }
+
+/**
+ * La promoción de precio por cantidad vigente para un producto, sin importar
+ * cuánto lleve todavía: sirve para mostrarla en la ventana del peso («faltan
+ * 0,8 lb para la promo») antes de llegar a la cantidad.
+ */
+export function promoCantidadDisponible(
+  productoId: string,
+  precioNormal: number,
+  promociones: Promocion[] = getCached<Promocion[]>(CLAVE_PROMOCIONES, []),
+  ahora: Date = new Date(),
+): PromoCantidadAplicada | null {
+  if (!productoId || !Array.isArray(promociones)) return null;
+  let mejor: PromoCantidadAplicada | null = null;
+  for (const p of promociones) {
+    if (p?.tipo !== 'precio_cantidad' || !(p.productos || []).includes(productoId) || !vigente(p, ahora)) continue;
+    const cantidad = Number(p.cantidadMinima) || 0;
+    const precioPaquete = Number(p.valorDescuento) || 0;
+    const precioUnitario = precioUnitarioPromo(cantidad, precioPaquete);
+    if (!(cantidad > 0) || !(precioUnitario > 0) || precioUnitario >= precioNormal) continue;
+    if (!mejor || precioUnitario < mejor.precioUnitario) {
+      mejor = { promocionId: p.id, nombre: p.nombre, cantidad, precioPaquete, precioUnitario, unidadCantidad: (p.unidadCantidad as UnidadPromo) || 'unidad' };
+    }
+  }
+  return mejor;
+}
+
+/** Lo que falta para llegar a la promo, en la unidad en que se escribió («0,8 lb»). */
+export function faltaParaPromo(promo: Pick<PromoCantidadAplicada, 'cantidad' | 'unidadCantidad'>, cantidadActual: number): string {
+  const falta = Math.max(0, promo.cantidad - cantidadActual);
+  const unidad = promo.unidadCantidad || 'unidad';
+  const valor = cantidadParaMostrar(falta, unidad);
+  const u = unidad === 'libra' ? ' lb' : unidad === 'kilo' ? ' kg' : '';
+  return `${(Math.round(valor * 100) / 100).toLocaleString('es-CO')}${u}`;
+}

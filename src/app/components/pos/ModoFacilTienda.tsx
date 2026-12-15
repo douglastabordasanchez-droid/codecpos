@@ -27,7 +27,11 @@ export interface ProductoTienda {
   categoria?: string;
   imagenUrl?: string;
 }
-export interface ItemTienda { producto: ProductoTienda; cantidad: number; subtotal: number }
+export interface ItemTienda {
+  producto: ProductoTienda; cantidad: number; subtotal: number;
+  /** Promo por cantidad que aplica a la línea (ej. «5 lb por $20.000») y lo que se ahorra. */
+  promo?: string; ahorro?: number;
+}
 
 interface Props {
   productos: ProductoTienda[];
@@ -336,6 +340,11 @@ export function ModoFacilTienda(p: Props) {
               <div className="flex-1 min-w-0">
                 <p className={`text-sm font-semibold leading-tight line-clamp-2 ${m('text-slate-900', 'text-white')}`}>{it.producto.nombre}</p>
                 <p className={`text-sm font-bold tabular-nums ${m('text-emerald-700', 'text-emerald-400')}`}>{pesos(it.subtotal)}</p>
+                {it.promo && (
+                  <p className={`text-[11px] font-semibold leading-tight ${m('text-emerald-700', 'text-emerald-300')}`}>
+                    Promo {it.promo}{it.ahorro ? ` · ahorra ${pesos(it.ahorro)}` : ''}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
                 <button type="button" onClick={() => (it.cantidad > 1 ? p.onMenos(String(it.producto.id)) : p.onQuitar(String(it.producto.id)))}

@@ -451,7 +451,7 @@ export default function CodigosBarrasPageFull() {
                     type="text"
                     value={formCodigo.productoNombre}
                     onChange={e => setFormCodigo(f => ({ ...f, productoNombre: e.target.value }))}
-                    placeholder="Ej: Arroz Diana 500g"
+                    placeholder="Nombre del producto (con marca, presentación o talla)"
                     className={`w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${input}`}
                   />
                 </div>

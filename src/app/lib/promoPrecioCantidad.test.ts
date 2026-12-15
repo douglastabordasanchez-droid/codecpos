@@ -49,3 +49,25 @@ describe('precio por cantidad', () => {
     expect(textoPromo({ cantidad: 2.5, precioPaquete: 20000, unidadCantidad: 'libra' })).toBe('5 lb por $20.000');
   });
 });
+
+describe('promo en la ventana del peso', () => {
+  const promos = [{
+    id: 'p1', nombre: 'Pernil', tipo: 'precio_cantidad', productos: ['pernil'], cantidadMinima: 2.5, unidadCantidad: 'libra',
+    valorDescuento: 20000, activa: true, usosActuales: 0,
+  }] as any;
+  it('la muestra aunque todavía no llegue a la cantidad y dice cuánto falta', async () => {
+    const { promoCantidadDisponible, faltaParaPromo } = await import('./promoPrecioCantidad');
+    const promo = promoCantidadDisponible('pernil', 10000, promos)!;
+    expect(promo.precioUnitario).toBe(8000);
+    expect(faltaParaPromo(promo, 2.1)).toBe('0,8 lb');
+    expect(promoCantidadDisponible('otro', 10000, promos)).toBeNull();
+  });
+  it('el total usa el precio de la promo desde la cantidad', async () => {
+    const { totalConPromo } = await import('../../pwa/components/AvisoPromoPeso');
+    const { promoCantidadDisponible } = await import('./promoPrecioCantidad');
+    const promo = promoCantidadDisponible('pernil', 10000, promos)!;
+    expect(totalConPromo(2, 10000, promo)).toBe(20000);
+    expect(totalConPromo(2.5, 10000, promo)).toBe(20000);
+    expect(totalConPromo(3, 10000, promo)).toBe(24000);
+  });
+});

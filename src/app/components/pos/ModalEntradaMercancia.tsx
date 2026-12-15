@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, PackagePlus, Plus, Minus, Trash2, Search, Check } from 'lucide-react';
+import { useCodigoSinEnter } from '../../hooks/useCodigoSinEnter';
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -86,6 +87,14 @@ export function ModalEntradaMercancia({ isOpen, onClose, onGuardado, darkMode }:
     setBusqueda('');
     window.setTimeout(() => buscadorRef.current?.focus(), 30);
   };
+
+  // Lector sin Enter: si el código existe, se suma solo a la lista.
+  useCodigoSinEnter(busqueda, (codigo) => {
+    const exacto = productos.find((p) => String(p.codigo || '').trim() === codigo);
+    if (!exacto) return false;
+    agregar(exacto);
+    return true;
+  });
 
   // Lector de código de barras: escribe el código y termina con Enter.
   const alEnter = () => {
@@ -169,7 +178,7 @@ export function ModalEntradaMercancia({ isOpen, onClose, onGuardado, darkMode }:
 
             <div className="px-6 pt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <Input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 60))} placeholder="Proveedor (ej: Alpina)" className="h-11" />
+                <Input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 60))} placeholder="Proveedor o distribuidor" className="h-11" />
                 <Input value={factura} onChange={(e) => setFactura(e.target.value.slice(0, 30))} placeholder="N.° de factura (opcional)" className="h-11" />
               </div>
               <div className="relative">

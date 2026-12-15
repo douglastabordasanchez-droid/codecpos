@@ -30,7 +30,7 @@ import { TIPOS_NEGOCIO } from '../../../data/tipos-negocio';
 import { descargarPlantillaExcelArtesGraficas } from '../../lib/supabase/artesGraficasService';
 import { PLANTILLAS_PAPELERIA, descargarPlantillaPapeleria } from '../../lib/importers/papeleriaPinateriaTemplates';
 import { leerNumero } from '../../lib/importarProductos';
-import { idProductoEliminado } from '../../lib/syncService';
+import { idProductoEliminado, syncService } from '../../lib/syncService';
 
 /**
  * Artes Gráficas y Papelería y Piñatería son MÓDULOS (con sus propias
@@ -565,6 +565,8 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
       
       onImportComplete();
       onClose();
+      // Sube lo importado a la nube de una vez (web y celular), sin esperar el ciclo de 30 s.
+      void syncService.sync().catch(() => { /* sin internet: lo sube el siguiente ciclo */ });
     } catch (error) {
       console.error('❌ Error al importar:', error);
       toast.error('Error al importar productos', {

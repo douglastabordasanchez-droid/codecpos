@@ -33,6 +33,7 @@ import { useBusinessContext } from '../../contexts/BusinessContext';
 import { toast } from 'sonner';
 import { TIPOS_NEGOCIO, categoriasParaProducto, obtenerAtributosPorTipo, obtenerSugerenciaIVA } from '../../../data/tipos-negocio';
 import { getCached } from '../../lib/cachedLocalStorage';
+import { CampoCategoria } from './CampoCategoria';
 
 /** Con el IVA del negocio «a todos los productos», el producto nuevo nace con IVA. */
 function ivaATodosLosProductos(): boolean {
@@ -333,7 +334,7 @@ export function ModalNuevoProducto({ isOpen, onClose, onProductCreated }: ModalN
                   >
                     {Object.entries(TIPOS_NEGOCIO).map(([key, tipo]) => (
                       <option key={key} value={key}>
-                        {tipo.icono} {tipo.nombre}
+                        {tipo.nombre}
                       </option>
                     ))}
                   </select>
@@ -348,23 +349,7 @@ export function ModalNuevoProducto({ isOpen, onClose, onProductCreated }: ModalN
                     <Tag className="w-4 h-4 inline mr-2" />
                     Categoría *
                   </Label>
-                  <input
-                    list="lista-categorias-nuevo"
-                    value={categoria}
-                    onChange={(e) => setCategoria(e.target.value)}
-                    placeholder="Elige o escribe la categoría (ej: Bebidas)"
-                    className={`w-full px-4 py-3 rounded-xl border-2 text-base ${
-                      darkMode 
-                        ? 'bg-slate-800 border-slate-600 text-white' 
-                        : 'bg-white border-gray-300 text-gray-900'
-                    }`}
-                    required
-                  />
-                  <datalist id="lista-categorias-nuevo">
-                    {categorias.map((cat) => (
-                      <option key={cat} value={cat} />
-                    ))}
-                  </datalist>
+                  <CampoCategoria valor={categoria} onCambiar={setCategoria} tipoNegocio={tipoNegocio} darkMode={darkMode} requerido />
                 </div>
 
                 {/* Sugerencia de IVA */}
@@ -536,7 +521,7 @@ export function ModalNuevoProducto({ isOpen, onClose, onProductCreated }: ModalN
                   type="text"
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value)}
-                  placeholder="Ej: Arroz Diana x 500g"
+                  placeholder="Nombre del producto (con marca, presentación o talla)"
                   className={darkMode 
                     ? 'bg-slate-800/50 border-slate-600 text-white' 
                     : 'bg-white border-gray-300'

@@ -9,9 +9,11 @@
  * mismo producto encima.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Scale, Search, X, ShoppingCart } from 'lucide-react';
+import { Scale, Search, X, ShoppingCart, Tag } from 'lucide-react';
 import { useBasculaWeb } from '../hooks/useBasculaWeb';
 import { formatoPeso, obtenerConfigBascula, EVENTO_CONFIG_BASCULA } from '../lib/basculaWeb';
+import { faltaParaPromo, textoPromo, type PromoCantidadAplicada } from '../../app/lib/promoPrecioCantidad';
+import { totalConPromo } from './AvisoPromoPeso';
 
 export interface ProductoPesoRapido {
   id: string;
@@ -20,6 +22,8 @@ export interface ProductoPesoRapido {
   precioKg: number;
   /** Kilos en inventario; sin dato no se limita. */
   stockKg?: number;
+  /** Promoción de precio por cantidad vigente (5 lb por $20.000). */
+  promo?: PromoCantidadAplicada | null;
 }
 
 /** Desde cuánto se considera que pusieron algo (5 g) y cuándo quedó vacía (2 g). */
@@ -73,7 +77,8 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
 
   const resultados = useMemo(() => {
     const q = sinTildes(busqueda.trim());
-    if (!q) return productos.slice(0, 8);
+    // Sin buscar: primero los que tienen promoción, para verlas de una.
+    if (!q) return [...productos].sort((a, b) => Number(!!b.promo) - Number(!!a.promo)).slice(0, 8);
     const exacto = (p: ProductoPesoRapido) => sinTildes(String(p.codigo ?? '')) === q;
     return productos
       .filter((p) => exacto(p) || sinTildes(p.nombre).includes(q) || sinTildes(String(p.codigo ?? '')).includes(q))
@@ -85,11 +90,12 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
 
   const peso = bascula.pesoKg;
   const excede = (p: ProductoPesoRapido) => p.stockKg !== undefined && peso > p.stockKg + 0.0000005;
-  const agregar = (p: ProductoPesoRapido | undefined) => {
-    if (!p || excede(p) || !(peso > 0)) return;
-    onAgregar(p.id, Math.round(peso * 1e6) / 1e6);
+  const agregar = (p: ProductoPesoRapido | undefined, kg: number = peso) => {
+    if (!p || !(kg > 0) || (p.stockKg !== undefined && kg > p.stockKg + 0.0000005)) return;
+    onAgregar(p.id, Math.round(kg * 1e6) / 1e6);
     setAbierta(false);
   };
+  const conPromo = productos.filter((p) => p.promo);
 
   const t = claro
     ? { hoja: 'bg-white border border-gray-200', texto: 'text-gray-900', suave: 'text-gray-500', campo: 'bg-white border-gray-300 text-gray-900', fila: 'hover:bg-gray-50', activa: 'bg-emerald-50 border-emerald-300', borde: 'border-gray-100' }
@@ -126,6 +132,31 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
           />
         </div>
 
+        {conPromo.length > 0 && !busqueda.trim() && (
+          <div className="mb-3">
+            <p className={`text-xs font-bold uppercase tracking-wide mb-1.5 flex items-center gap-1 ${claro ? 'text-amber-700' : 'text-amber-300'}`}>
+              <Tag className="w-3.5 h-3.5" /> Promociones de hoy (toca para agregar con este peso)
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {conPromo.map((p) => {
+                const aplica = peso + 0.0005 >= p.promo!.cantidad;
+                return (
+                  <button key={p.id} type="button" onClick={() => agregar(p)} disabled={excede(p)}
+                    className={`shrink-0 text-left rounded-2xl border-2 px-3 py-2 disabled:opacity-50 ${aplica
+                      ? (claro ? 'border-emerald-400 bg-emerald-50' : 'border-emerald-500/60 bg-emerald-500/10')
+                      : (claro ? 'border-amber-300 bg-amber-50' : 'border-amber-500/50 bg-amber-500/10')}`}>
+                    <span className={`block text-sm font-bold ${t.texto}`}>{p.nombre}</span>
+                    <span className={`block text-xs font-semibold ${claro ? 'text-amber-700' : 'text-amber-300'}`}>{textoPromo(p.promo!)}</span>
+                    <span className={`block text-xs ${aplica ? 'text-emerald-600 font-bold' : t.suave}`}>
+                      {aplica ? `Ya aplica: ${money(totalConPromo(peso, p.precioKg, p.promo))}` : `Faltan ${faltaParaPromo(p.promo!, peso)}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="max-h-[50vh] overflow-y-auto space-y-1.5">
           {resultados.length === 0 && <p className={`text-sm text-center py-6 ${t.suave}`}>No hay productos a granel con "{busqueda}".</p>}
           {resultados.map((p, i) => {
@@ -139,8 +170,20 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
                   <span className={`block text-xs ${sinStock ? 'text-red-500' : t.suave}`}>
                     {sinStock ? `Solo quedan ${formatoPeso(p.stockKg || 0)}` : `${money(p.precioKg)} / kg`}
                   </span>
+                  {p.promo && !sinStock && (
+                    <span className={`block text-xs font-bold ${peso + 0.0005 >= p.promo.cantidad ? 'text-emerald-600' : (claro ? 'text-amber-700' : 'text-amber-300')}`}>
+                      Promo {textoPromo(p.promo)} · {peso + 0.0005 >= p.promo.cantidad
+                        ? `ahorra ${money(Math.round(peso * p.precioKg) - totalConPromo(peso, p.precioKg, p.promo))}`
+                        : `faltan ${faltaParaPromo(p.promo, peso)}`}
+                    </span>
+                  )}
                 </span>
-                <span className={`shrink-0 text-lg font-black tabular-nums ${t.texto}`}>{money(peso * p.precioKg)}</span>
+                <span className="shrink-0 text-right">
+                  {p.promo && peso + 0.0005 >= p.promo.cantidad && (
+                    <span className={`block text-xs line-through ${t.suave}`}>{money(peso * p.precioKg)}</span>
+                  )}
+                  <span className={`block text-lg font-black tabular-nums ${t.texto}`}>{money(totalConPromo(peso, p.precioKg, p.promo))}</span>
+                </span>
                 {i === elegido && !sinStock && <ShoppingCart className="w-4 h-4 text-emerald-500 shrink-0" />}
               </button>
             );

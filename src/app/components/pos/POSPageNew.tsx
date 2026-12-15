@@ -43,6 +43,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { ModoFacilTienda } from './ModoFacilTienda';
+import { useCodigoSinEnter } from '../../hooks/useCodigoSinEnter';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Card, CardContent } from '../ui/card';
@@ -101,7 +102,7 @@ import {
   type Cliente,
 } from '../../lib/fidelizacionService';
 import { buscarPorCodigoBarras } from '../../lib/promocionesService';
-import { promoParaProducto, textoPromo, type PromoCantidadAplicada } from '../../lib/promoPrecioCantidad';
+import { promoParaProducto, promoCantidadDisponible, textoPromo, type PromoCantidadAplicada } from '../../lib/promoPrecioCantidad';
 import { suscribirCodigosEscaneados } from '../../lib/supabase/scanBroadcast';
 import { getLinkedClienteId } from '../../lib/supabase/tenantLink';
 import { emitirFacturaDianDirecto, precalentarEmisionDian } from '../../lib/dian/emitirFacturaDian';
@@ -1084,6 +1085,14 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
 
   useBarcodeScanner(handleBarcodeScan);
 
+  // Lector sin Enter que escribe dentro del buscador: si el código existe, se suma solo.
+  useCodigoSinEnter(codigoBarras, (codigo) => {
+    if (!productos.some((p) => String(p.codigo || '').trim() === codigo)) return false;
+    setShowSugerencias(false);
+    void buscarYAgregarProducto(codigo);
+    return true;
+  });
+
   // Cargar configuración de fidelización (pesosXPunto) al montar
   useEffect(() => {
     obtenerConfiguracionFidelizacion()
@@ -1731,6 +1740,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   const productosPesoRapido = useMemo(
     () => productos.filter((p) => p.pesable || (p as any).tipoProducto === 'granel').map((p) => ({
       id: p.id, nombre: p.nombre, codigo: p.codigo, precioKg: p.precio, stockKg: p.stock > 0 ? p.stock : undefined,
+      promo: promoCantidadDisponible(p.id, p.precio),
     })),
     [productos]
   );
@@ -3267,7 +3277,13 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   const carritoModoFacil = modoFacilTienda
     ? carrito.map((it) => {
       const precioLinea = precioFinalItem(it);
-      return { producto: it.producto, cantidad: it.cantidad, subtotal: it.peso ? precioLinea * it.peso : precioLinea * it.cantidad };
+      const unidades = it.peso ? it.peso : it.cantidad;
+      const promo = promoDeItem(it);
+      const ahorro = promo ? Math.max(0, (precioCatalogoConMods(it) - precioLinea) * unidades) : 0;
+      return {
+        producto: it.producto, cantidad: it.cantidad, subtotal: precioLinea * unidades,
+        promo: promo ? textoPromo(promo) : undefined, ahorro: ahorro > 0 ? Math.round(ahorro) : undefined,
+      };
     })
     : [];
   const ventanaDeCajaAbierta = showPagoModal || !!metodoPagoSimple || mostrarTicket || showModifiersModal
@@ -4309,6 +4325,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
             precioPorKg={productoPesable.precio}
             stockKg={productoPesable.stock > 0 ? productoPesable.stock : undefined}
             pesoBultoKg={(productoPesable as any).pesoBultoKg}
+            promo={promoCantidadDisponible(productoPesable.id, productoPesable.precio)}
             onConfirmar={(kg) => agregarProductoPesable(kg)}
             onCerrar={() => setProductoPesable(null)}
           />

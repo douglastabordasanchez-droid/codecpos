@@ -8,6 +8,7 @@ import { Label } from '../ui/label';
 import { toast } from 'sonner';
 import { TIPOS_NEGOCIO, categoriasParaProducto, obtenerAtributosPorTipo, obtenerSugerenciaIVA } from '../../../data/tipos-negocio';
 import { useBusinessContext } from '../../contexts/BusinessContext';
+import { CampoCategoria } from './CampoCategoria';
 import { getTiendaActivaId, listarTiendas, getStockEnTienda, setStockEnTienda } from '../../lib/multitiendaService';
 import { ajustarStockSedeEnNube, multitiendaEnNube } from '../../lib/syncService';
 
@@ -230,7 +231,7 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                     const tipo = TIPOS_NEGOCIO[key];
                     return (
                       <option key={key} value={key}>
-                        {tipo.icono} {tipo.nombre}
+                        {tipo.nombre}
                       </option>
                     );
                   })}
@@ -245,21 +246,8 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                   Categoría *
                 </label>
                 {/* Se elige de la lista o se escribe una nueva (Bebidas, Lácteos…). */}
-                <input
-                  list="lista-categorias-editar"
-                  value={formData.categoria || ''}
-                  onChange={(e) => handleChange('categoria', e.target.value)}
-                  required
-                  placeholder="Elige o escribe la categoría"
-                  className={`w-full rounded-xl border px-3 py-2 ${
-                    darkMode ? 'bg-slate-800 border-slate-600 text-white' : 'bg-white border-gray-300'
-                  }`}
-                />
-                <datalist id="lista-categorias-editar">
-                  {categorias.map(cat => (
-                    <option key={cat} value={cat} />
-                  ))}
-                </datalist>
+                <CampoCategoria valor={formData.categoria || ''} onCambiar={(c) => handleChange('categoria', c)}
+                  tipoNegocio={tipoNegocio || tipoNegocioGlobal} darkMode={darkMode} requerido />
               </div>
 
               {/* Stock */}

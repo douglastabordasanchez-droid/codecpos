@@ -1530,6 +1530,50 @@ class SyncService {
     await dbManager.addLog('push_productos', `${pendientes.length} productos subidos`);
   }
 
+  /** Fila de `productos` en la nube para un producto de la caja (pos-productos). */
+  private filaProductoNube(p: any, idNube: string | null) {
+    return {
+      codigo_barras: p.codigo || null,
+      nombre: p.nombre,
+      categoria: p.categoria || null,
+      precio_venta: p.precio ?? 0,
+      costo: p.costo ?? 0,
+      ...(multitiendaEnNube() && idNube ? {} : { stock: p.stock ?? 0 }),
+      stock_minimo: p.minStock ?? p.stockMinimo ?? null,
+      iva: p.aplicaIVA ? 19 : 0,
+      fecha_vencimiento: p.fechaVencimiento || null,
+      foto_url: p.imagenUrl || (Array.isArray(p.fotosUrls) ? p.fotosUrls[0] : null) || null,
+      fotos_urls: p.fotosUrls || null,
+      activo: p.activo !== false,
+      es_papeleria_pinateria: !!p.esPapeleriaPinateria,
+      categoria_especifica: p.categoriaEspecifica || null,
+      tematica: p.tematica || null,
+      calibre_globo: p.calibreGlobo || null,
+      color_acabado: p.colorAcabado || null,
+      // Modo ropa: talla y color viajan a la nube para verse en la web (migración 0106).
+      talla: p.talla || null,
+      color: p.color || null,
+      marca: p.marca || null,
+      es_dulceria: !!p.esDulceria,
+      permitir_fraccion: !!p.permitirFraccion,
+      componentes_combo: p.componentesCombo || null,
+      unidades_por_bolsa: p.unidadesPorBolsa ?? null,
+      venta_por_unidad: p.ventaPorUnidad !== false,
+      lote: p.lote || null,
+      tipo_producto: p.tipoProducto || null,
+      es_bulto: !!p.esBulto,
+      peso_bulto_kg: p.pesoBultoKg ?? null,
+      precio_por_kilo: p.precioPorKilo ?? null,
+      rendimiento_raciones: p.rendimientoRaciones ?? null,
+      especie: p.especie || null,
+      requiere_receta: !!p.requiereReceta,
+      // Sede dueña (0153): solo si este equipo la conoce; así no se le borra a un producto
+      // que se creó en otra sede.
+      ...(p.sedeDuena !== undefined ? { tienda_id: p.sedeDuena || null } : {}),
+      updated_at: new Date().toISOString(),
+    };
+  }
+
   /**
    * 🛡️ Hallazgo crítico: la pantalla real de inventario (ProductosPage) NUNCA
    * escribe en IndexedDB — solo en localStorage['pos-productos'] (mismo
@@ -1600,7 +1644,47 @@ class SyncService {
     const mapaIdSupabase: Record<string, string> = { ...((await dbManager.getConfig('productosIdMap')) || {}) };
     await subirAjustesManualesStock(client, pendientes.map((p: any) => ({ ...p, supabaseId: p.supabaseId || mapaIdSupabase[p.id] })));
 
+    const idNubeDe = (p: any): string | null => p.supabaseId || mapaIdSupabase[p.id]
+      || (typeof p.id === 'string' && p.id.startsWith('remote-') ? p.id.slice(7) : null);
+
+    // 🚀 Productos que la nube todavía no conoce (un Excel importado en la caja
+    // trae cientos o miles): se suben en lotes de 300 en vez de uno por uno,
+    // para que aparezcan en la web y el celular en segundos y no en horas.
+    const nuevos = pendientes.filter((p: any) => !idNubeDe(p) && !productoFueEliminadoRecientemente(p.id));
+    const subidosEnLote = new Set<string>();
+    for (let i = 0; i < nuevos.length; i += 300) {
+      if (inventarioVaciadoEn() !== vaciadoAlEmpezar) return;
+      const lote = nuevos.slice(i, i + 300).filter((p: any) => !productoFueEliminadoRecientemente(p.id));
+      if (lote.length === 0) continue;
+      // Todas las filas de un envío llevan las mismas columnas: los que tienen
+      // sede dueña van aparte, para no borrarle la sede a nadie con un null.
+      for (const grupo of [lote.filter((p: any) => p.sedeDuena !== undefined), lote.filter((p: any) => p.sedeDuena === undefined)]) {
+        if (grupo.length === 0) continue;
+        const r = await client.from('productos')
+          .upsert(grupo.map((p: any) => ({ ...this.filaProductoNube(p, null), cliente_id: clienteId, local_id: p.id })), { onConflict: 'cliente_id,local_id' })
+          .select('id, local_id');
+        if (r.error) {
+          // Un producto con datos raros tumba el lote: esos se intentan uno por uno abajo.
+          console.warn('[sync] Lote de productos rechazado, se sube uno por uno:', r.error.message);
+          continue;
+        }
+        for (const fila of (r.data as { id: string; local_id: string }[] | null) || []) {
+          mapaIdSupabase[fila.local_id] = fila.id;
+          subidosEnLote.add(fila.local_id);
+        }
+      }
+      for (const p of lote) {
+        if (!subidosEnLote.has(p.id)) continue;
+        p._supabaseSynced = true;
+        hashesNuevos[p.id] = firma(p);
+      }
+      if (nuevos.length > 300) {
+        this.notifyListeners({ status: 'syncing', message: `Subiendo productos a la nube: ${Math.min(i + 300, nuevos.length)} de ${nuevos.length}`, lastSync: null });
+      }
+    }
+
     for (const p of pendientes) {
+      if (subidosEnLote.has(p.id)) continue;
       // 🛡️ Se vació el inventario o se eliminó este producto mientras se
       // subía la lista (100 productos tardan varios segundos): no se sube
       // más nada de esta foto vieja.
@@ -1609,48 +1693,8 @@ class SyncService {
       // Un producto bajado de la nube (creado en la web o importado allá) no
       // tiene local_id en Supabase: el upsert por (cliente_id, local_id)
       // creaba una fila duplicada en vez de actualizar la suya.
-      const idNube: string | null = p.supabaseId || mapaIdSupabase[p.id]
-        || (typeof p.id === 'string' && p.id.startsWith('remote-') ? p.id.slice(7) : null);
-      const fila = {
-        codigo_barras: p.codigo || null,
-        nombre: p.nombre,
-        categoria: p.categoria || null,
-        precio_venta: p.precio ?? 0,
-        costo: p.costo ?? 0,
-        ...(multitiendaEnNube() && idNube ? {} : { stock: p.stock ?? 0 }),
-        stock_minimo: p.minStock ?? p.stockMinimo ?? null,
-        iva: p.aplicaIVA ? 19 : 0,
-        fecha_vencimiento: p.fechaVencimiento || null,
-        foto_url: p.imagenUrl || (Array.isArray(p.fotosUrls) ? p.fotosUrls[0] : null) || null,
-        fotos_urls: p.fotosUrls || null,
-        activo: p.activo !== false,
-        es_papeleria_pinateria: !!p.esPapeleriaPinateria,
-        categoria_especifica: p.categoriaEspecifica || null,
-        tematica: p.tematica || null,
-        calibre_globo: p.calibreGlobo || null,
-        color_acabado: p.colorAcabado || null,
-        // Modo ropa: talla y color viajan a la nube para verse en la web (migración 0106).
-        talla: p.talla || null,
-        color: p.color || null,
-        marca: p.marca || null,
-        es_dulceria: !!p.esDulceria,
-        permitir_fraccion: !!p.permitirFraccion,
-        componentes_combo: p.componentesCombo || null,
-        unidades_por_bolsa: p.unidadesPorBolsa ?? null,
-        venta_por_unidad: p.ventaPorUnidad !== false,
-        lote: p.lote || null,
-        tipo_producto: p.tipoProducto || null,
-        es_bulto: !!p.esBulto,
-        peso_bulto_kg: p.pesoBultoKg ?? null,
-        precio_por_kilo: p.precioPorKilo ?? null,
-        rendimiento_raciones: p.rendimientoRaciones ?? null,
-        especie: p.especie || null,
-        requiere_receta: !!p.requiereReceta,
-        // Sede dueña (0153): solo si este equipo la conoce; así no se le borra a un producto
-        // que se creó en otra sede.
-        ...(p.sedeDuena !== undefined ? { tienda_id: p.sedeDuena || null } : {}),
-        updated_at: new Date().toISOString(),
-      };
+      const idNube = idNubeDe(p);
+      const fila = this.filaProductoNube(p, idNube);
       let filaSubida: { id: string } | null = null;
       let error: { message: string } | null = null;
       if (idNube) {

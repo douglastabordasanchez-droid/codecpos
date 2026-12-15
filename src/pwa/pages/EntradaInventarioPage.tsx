@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Check, Loader2, Minus, PackagePlus, Plus, Search, Trash2 } from 'lucide-react';
+import { useCodigoSinEnter } from '../../app/hooks/useCodigoSinEnter';
 import { toast } from 'sonner';
 import { Input } from '../../app/components/ui/input';
 import { Button } from '../../app/components/ui/button';
@@ -84,6 +85,14 @@ export default function EntradaInventarioPage() {
     window.setTimeout(() => buscadorRef.current?.focus(), 30);
   };
 
+  // Lector sin Enter: si el código existe, se suma solo a la lista.
+  useCodigoSinEnter(busqueda, (codigo) => {
+    const exacto = conStock.find((p) => String(p.codigo_barras || '').trim() === codigo);
+    if (!exacto) return false;
+    agregar(exacto);
+    return true;
+  });
+
   // Lector de código de barras: escribe el código y termina con Enter.
   const alEnter = () => {
     const q = busqueda.trim();
@@ -148,7 +157,7 @@ export default function EntradaInventarioPage() {
       </div>
 
       <div className="px-5 grid grid-cols-2 gap-2 mb-3">
-        <Input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 60))} placeholder="Proveedor (ej: Coca-Cola)"
+        <Input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 60))} placeholder="Proveedor o distribuidor"
           className="h-11 bg-slate-900 border-slate-700 text-white text-sm" />
         <Input value={factura} onChange={(e) => setFactura(e.target.value.slice(0, 30))} placeholder="N.° de factura (opcional)"
           className="h-11 bg-slate-900 border-slate-700 text-white text-sm" />

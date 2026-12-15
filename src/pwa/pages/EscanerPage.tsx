@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import { iniciarLectorCamara, mensajeErrorCamara, type LectorCamara } from '../lib/lectorCamara';
 import { Send, Pencil, Plus, ScanLine, Loader2 } from 'lucide-react';
 import { Button } from '../../app/components/ui/button';
 import { toast } from 'sonner';
@@ -21,7 +21,9 @@ export default function EscanerPage() {
   const navigate = useNavigate();
   const { empleado } = usePwaAuth();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
+  const controlsRef = useRef<LectorCamara | null>(null);
+  const [linternaPrendida, setLinternaPrendida] = useState(false);
+  const [hayLinterna, setHayLinterna] = useState(false);
   const [codigo, setCodigo] = useState<string | null>(null);
   const [buscando, setBuscando] = useState(false);
   const [producto, setProducto] = useState<ProductoEncontrado | null>(null);
@@ -42,47 +44,27 @@ export default function EscanerPage() {
   };
 
   const iniciarEscaneo = () => {
-    if (!videoRef.current) return;
     setErrorCamara(null);
-    const reader = new BrowserMultiFormatReader();
-    // 🐛 FIX: decodeFromVideoDevice(undefined, ...) deja que el navegador
-    // elija CUALQUIER cámara disponible sin preferencia — en varios Android
-    // (y en varios navegadores) eso termina abriendo la cámara FRONTAL en
-    // vez de la trasera, así que el usuario ve su propia cara en vez del
-    // código de barras y percibe "la cámara no funciona". decodeFromConstraints
-    // permite pedir explícitamente la cámara trasera (facingMode:
-    // 'environment'), con 'ideal' para que igual funcione en equipos con una
-    // sola cámara (ej. laptops) en vez de fallar duro si no hay trasera.
-    reader
-      .decodeFromConstraints(
-        { video: { facingMode: { ideal: 'environment' } } },
-        videoRef.current,
-        (result, _err, controls) => {
-          controlsRef.current = controls;
-          if (result) {
-            controls.stop();
-            const texto = result.getText();
-            setCodigo(texto);
-            buscarProducto(texto);
-          }
-        }
-      )
-      .catch((e) => {
-        // NotAllowedError = permiso de cámara denegado por el usuario/navegador;
-        // el mensaje nativo del navegador no siempre deja claro qué hacer.
-        if (e?.name === 'NotAllowedError') {
-          setErrorCamara('Permiso de cámara denegado. Actívalo en los ajustes del navegador/app para este sitio y vuelve a intentar.');
-        } else if (e?.name === 'NotFoundError') {
-          setErrorCamara('No se encontró ninguna cámara en este dispositivo.');
-        } else {
-          setErrorCamara(e?.message || 'No se pudo acceder a la cámara');
-        }
-      });
+    setLinternaPrendida(false);
+    setHayLinterna(false);
+    controlsRef.current?.detener();
+    // Espera a que el video esté en pantalla (al «Escanear otro» se vuelve a montar).
+    window.setTimeout(() => {
+      if (!videoRef.current) return;
+      iniciarLectorCamara(videoRef.current, (texto) => {
+        controlsRef.current?.detener();
+        controlsRef.current = null;
+        setCodigo(texto);
+        buscarProducto(texto);
+      })
+        .then((lector) => { controlsRef.current = lector; setHayLinterna(!!lector.linterna); })
+        .catch((e) => setErrorCamara(mensajeErrorCamara(e)));
+    }, 60);
   };
 
   useEffect(() => {
     iniciarEscaneo();
-    return () => controlsRef.current?.stop();
+    return () => controlsRef.current?.detener();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -119,6 +101,17 @@ export default function EscanerPage() {
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div className="w-4/5 h-1/3 border-2 border-amber-400/70 rounded-xl" />
             </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-slate-400 text-xs">Acerca el código a unos 15 cm, sin reflejos</p>
+            {hayLinterna && (
+              <button
+                onClick={() => { const n = !linternaPrendida; setLinternaPrendida(n); void controlsRef.current?.linterna?.(n); }}
+                className={`h-9 px-4 rounded-xl text-sm font-semibold border ${linternaPrendida ? 'border-amber-300 bg-amber-400 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-200'}`}
+              >
+                {linternaPrendida ? 'Apagar linterna' : 'Linterna'}
+              </button>
+            )}
           </div>
           {errorCamara && (
             <div className="mt-4 text-center">

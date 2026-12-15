@@ -15,6 +15,7 @@
  *    como Electron hace con `codecpos_carrito_transferido`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCodigoSinEnter } from '../../app/hooks/useCodigoSinEnter';
 import { AvisoPagoPorRegistrar } from '../components/AvisoPagoPorRegistrar';
 import { obtenerInventarioUniversal, productoEnSede } from '../../app/lib/inventarioSede';
 import { obtenerEstadoSedes, sedeVencida, type EstadoSede } from '../components/AvisoSedesCobro';
@@ -23,7 +24,7 @@ import { useNavigate } from 'react-router';
 import {
   ShoppingCart, Search, Plus, Minus, Trash2, X, Loader2, CheckCircle2, Package, Camera, Share2, Eye, Printer, Inbox, ShieldCheck, Scale,
 } from 'lucide-react';
-import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
+import { iniciarLectorCamara, mensajeErrorCamara, type LectorCamara } from '../lib/lectorCamara';
 import { toast } from 'sonner';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
 import { traerTodo } from '../lib/nubeConsultas';
@@ -207,7 +208,9 @@ export default function VenderPage() {
   const [esperando, setEsperando] = useState<{ clave: string } | null>(null);
   const [verifyActivo, setVerifyActivo] = useState(codecVerifyPwaActivo);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
+  const controlsRef = useRef<LectorCamara | null>(null);
+  const [linternaPrendida, setLinternaPrendida] = useState(false);
+  const [hayLinterna, setHayLinterna] = useState(false);
   const buscadorRef = useRef<HTMLInputElement>(null);
 
   // 🏪 Sucursal efectiva para Vender — misma regla que Alimentos y Bebidas
@@ -441,6 +444,13 @@ export default function VenderPage() {
     }
     return false;
   };
+
+  // Lector sin Enter que escribe dentro del buscador: si el código existe, se suma solo.
+  useCodigoSinEnter(busqueda, (codigo) => {
+    if (!agregarPorCodigo(codigo)) return false;
+    setBusqueda('');
+    return true;
+  });
 
   // Lector de código de barras como teclado: los lectores "escriben" el código muy rápido y
   // terminan con Enter. Se captura aunque el buscador no esté enfocado.
@@ -742,25 +752,24 @@ export default function VenderPage() {
   // ---- Escáner de cámara integrado (busca y agrega directo al carrito) ----
   const abrirScanner = () => {
     setMostrarScanner(true);
+    setLinternaPrendida(false);
+    setHayLinterna(false);
     setTimeout(() => {
       if (!videoRef.current) return;
-      const reader = new BrowserMultiFormatReader();
-      reader
-        .decodeFromVideoDevice(undefined, videoRef.current, (result, _err, controls) => {
-          controlsRef.current = controls;
-          if (result) {
-            const codigo = result.getText();
-            controls.stop();
-            setMostrarScanner(false);
-            if (!agregarPorCodigo(codigo)) codigoNoEncontrado(codigo);
-          }
-        })
-        .catch(() => setMostrarScanner(false));
+      iniciarLectorCamara(videoRef.current, (codigo) => {
+        controlsRef.current?.detener();
+        controlsRef.current = null;
+        setMostrarScanner(false);
+        if (!agregarPorCodigo(codigo)) codigoNoEncontrado(codigo);
+      })
+        .then((lector) => { controlsRef.current = lector; setHayLinterna(!!lector.linterna); })
+        .catch((e) => { toast.error(mensajeErrorCamara(e)); setMostrarScanner(false); });
     }, 100);
   };
 
   const cerrarScanner = () => {
-    controlsRef.current?.stop();
+    controlsRef.current?.detener();
+    controlsRef.current = null;
     setMostrarScanner(false);
   };
 
@@ -1187,7 +1196,18 @@ export default function VenderPage() {
           <div className="w-4/5 h-1/3 border-2 border-amber-400/70 rounded-xl" />
         </div>
       </div>
-      <button onClick={cerrarScanner} className="mt-6 h-11 px-6 rounded-xl border border-white/30 bg-white/10" style={{ color: '#fff' }}>Cancelar</button>
+      <p className="mt-4 text-sm text-white/70 text-center">Acerca el código a unos 15 cm, sin reflejos</p>
+      <div className="mt-4 flex gap-3">
+        {hayLinterna && (
+          <button
+            onClick={() => { const n = !linternaPrendida; setLinternaPrendida(n); void controlsRef.current?.linterna?.(n); }}
+            className={`h-11 px-5 rounded-xl border ${linternaPrendida ? 'border-amber-300 bg-amber-400 text-slate-950' : 'border-white/30 bg-white/10 text-white'}`}
+          >
+            {linternaPrendida ? 'Apagar linterna' : 'Linterna'}
+          </button>
+        )}
+        <button onClick={cerrarScanner} className="h-11 px-6 rounded-xl border border-white/30 bg-white/10" style={{ color: '#fff' }}>Cancelar</button>
+      </div>
     </div>
   );
 

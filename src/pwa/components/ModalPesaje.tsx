@@ -11,6 +11,8 @@ import { Scale, X, Loader2, Plug, ShoppingCart, Keyboard, AlertTriangle } from '
 import { toast } from 'sonner';
 import { useBasculaWeb } from '../hooks/useBasculaWeb';
 import { conectarBascula, formatoPeso, soporteBascula, tararBascula, type UnidadBascula } from '../lib/basculaWeb';
+import type { PromoCantidadAplicada } from '../../app/lib/promoPrecioCantidad';
+import { AvisoPromoPeso, totalConPromo } from './AvisoPromoPeso';
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 const KG_POR_UNIDAD: Record<UnidadBascula, number> = { kg: 1, g: 0.001, mg: 0.000001 };
@@ -27,6 +29,8 @@ interface Props {
   pesoBultoKg?: number | null;
   /** Electron en modo claro; la web usa la paleta slate (themeClaro.css la repinta). */
   claro?: boolean;
+  /** Promoción de precio por cantidad del producto (5 lb por $20.000). */
+  promo?: PromoCantidadAplicada | null;
 }
 
 /** Kilos del bulto: el guardado, o el que dice el nombre ("X 25K", "x 8 kg"). */
@@ -37,7 +41,7 @@ export function kilosDelBulto(nombre: string, guardado?: number | null): number 
   return kg > 0 ? kg : null;
 }
 
-export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerrar, pesoBultoKg, claro = false }: Props) {
+export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerrar, pesoBultoKg, claro = false, promo }: Props) {
   const bascula = useBasculaWeb();
   const hayPuerto = soporteBascula();
   const [manual, setManual] = useState(!hayPuerto);
@@ -60,7 +64,7 @@ export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerra
 
   const numeroManual = Math.max(0, parseFloat(pesoManual.replace(',', '.')) || 0);
   const pesoKg = manual ? numeroManual * KG_POR_UNIDAD[unidadManual] : bascula.pesoKg;
-  const total = Math.round(pesoKg * precioPorKg);
+  const total = totalConPromo(pesoKg, precioPorKg, promo);
   const excede = stockKg !== undefined && pesoKg > stockKg + 0.0000005;
   const valido = pesoKg > 0 && !excede;
 
@@ -178,6 +182,11 @@ export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerra
           <span className={`${t.totalTxt} text-2xl font-black tabular-nums`}>{money(total)}</span>
         </div>
         {excede && <p className="text-red-500 text-sm text-center">No hay tanto en inventario: quedan {formatoPeso(stockKg || 0)}.</p>}
+
+        {promo && (
+          <AvisoPromoPeso promo={promo} pesoKg={pesoKg} precioKg={precioPorKg} claro={claro}
+            onVenderPromo={stockKg === undefined || promo.cantidad <= stockKg + 0.0000005 ? () => onConfirmar(promo.cantidad) : undefined} />
+        )}
 
         {(() => {
           // Bulto cerrado: se vende entero sin pesarlo.
