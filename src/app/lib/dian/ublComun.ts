@@ -290,7 +290,10 @@ export function bloqueTotales(doc: DocumentoFiscal, etiqueta: 'LegalMonetaryTota
 }
 
 /** Líneas — FAV (numeración consecutiva, cantidad y unidad), FAX (tributos por línea), FAZ (ítem). */
-export function bloqueLineas(lineas: LineaFiscal[], contenedor: string, etiquetaCantidad: string): string {
+/** Nombre del estándar 999 (tabla 16.9 del anexo). El documento equivalente lo exige en @schemeName (DEAZ13). */
+const NOMBRE_ESTANDAR_999 = 'Estándar de adopción del contribuyente';
+
+export function bloqueLineas(lineas: LineaFiscal[], contenedor: string, etiquetaCantidad: string, conNombreEstandar = false): string {
   return lineas
     .map((l) => {
       const tributos = l.impuestos
@@ -306,7 +309,7 @@ ${subtotalTributo(imp.codigo, imp.codigo === '01' ? 'IVA' : imp.codigo === '04' 
     ${monto('LineExtensionAmount', l.base)}${tributos ? `\n${tributos}` : ''}
     <cac:Item>
       <cbc:Description>${escapeXml(l.descripcion)}</cbc:Description>
-      <cac:StandardItemIdentification><cbc:ID schemeID="999">${escapeXml(l.codigo || String(l.numero))}</cbc:ID></cac:StandardItemIdentification>
+      <cac:StandardItemIdentification><cbc:ID schemeID="999"${conNombreEstandar ? ` schemeName="${NOMBRE_ESTANDAR_999}"` : ''}>${escapeXml(l.codigo || String(l.numero))}</cbc:ID></cac:StandardItemIdentification>
     </cac:Item>
     <cac:Price>
       ${monto('PriceAmount', l.precioUnitario)}

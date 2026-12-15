@@ -217,6 +217,10 @@ export interface FacturaElectronicaDian {
   tipoDocumento: TipoDocumentoFactura;
   /** id de la venta en IndexedDB local (Electron) o en `ventas` de Supabase (PWA). */
   ventaReferencia: string;
+  /** Documento POS: quién cobró, qué caja y dónde está (anexo 10.2.1.2). Si faltan se usan los datos del negocio. */
+  cajero?: string;
+  placaCaja?: string;
+  ubicacionCaja?: string;
   numeroFactura: string;
   prefijo?: string;
   /** CUFE si tipoDocumento='factura', CUDE si tipoDocumento='documento_equivalente'. */

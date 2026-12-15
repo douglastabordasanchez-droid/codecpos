@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, CloudUpload, FileText, RefreshCw, RotateCcw, Stethoscope } from 'lucide-react';
+import { Activity, CloudUpload, Database, Download, FileText, MonitorCog, RefreshCw, RotateCcw, Stethoscope, Undo2 } from 'lucide-react';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
 import { useAdminAuth } from '../contexts/AdminAuthContext';
 import { SectionCard, EmptyState, formatoFechaHora } from './ui';
@@ -25,6 +25,18 @@ const NOMBRES: Record<string, string> = {
   restaurar_respaldo_nube: 'Restaurar respaldo de la nube',
   restaurar_respaldo_blindado: 'Restaurar respaldo blindado',
   recargar: 'Recargar la app',
+  leer_ajuste: 'Ver ajuste',
+  cambiar_ajuste: 'Cambiar ajuste',
+  listar_tablas: 'Ver tablas',
+  leer_registros: 'Ver registros',
+  cambiar_registro: 'Cambiar registro',
+  borrar_registro: 'Borrar registro',
+  deshacer_ultimo: 'Deshacer el último cambio',
+  sincronizar: 'Sincronizar ahora',
+  estado_pantalla: 'Estado de la pantalla',
+  actualizar_pantalla: 'Bajar pantalla nueva',
+  pantalla_de_fabrica: 'Volver a la pantalla de fábrica',
+  limpiar_cache: 'Limpiar caché',
 };
 
 const COLOR: Record<string, string> = {
@@ -42,6 +54,12 @@ export function SoporteRemotoCliente({ clienteId }: { clienteId: string }) {
   const [respaldoNube, setRespaldoNube] = useState('');
   const [forzar, setForzar] = useState(false);
   const [abierto, setAbierto] = useState<string | null>(null);
+  const [tabla, setTabla] = useState('');
+  const [registroId, setRegistroId] = useState('');
+  const [buscarRegistro, setBuscarRegistro] = useState('');
+  const [cambiosJson, setCambiosJson] = useState('');
+  const [clave, setClave] = useState('');
+  const [valorAjuste, setValorAjuste] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const cargar = async () => {
@@ -72,6 +90,13 @@ export function SoporteRemotoCliente({ clienteId }: { clienteId: string }) {
   const enviar = async (accion: string, parametros: Record<string, any> = {}) => {
     setError(null);
     const restaura = accion.startsWith('restaurar');
+    const avisos: Record<string, string> = {
+      cambiar_registro: `Cambia el registro ${parametros.id} de ${parametros.tabla} en el PC (queda copia para deshacer).`,
+      borrar_registro: `Borra el registro ${parametros.id} de ${parametros.tabla} en el PC (queda copia para deshacer).`,
+      cambiar_ajuste: `${parametros.borrar ? 'Borra' : 'Cambia'} el ajuste ${parametros.clave} en el PC (queda copia para deshacer).`,
+      pantalla_de_fabrica: 'La caja vuelve a la pantalla con la que se instaló y se recarga.',
+    };
+    if (avisos[accion] && !window.confirm(`${avisos[accion]} ¿Seguir?`)) return;
     if (restaura && !window.confirm(`Esto reemplaza los datos del PC con el respaldo elegido (antes guarda una copia de lo que tiene).${forzar ? ' Con FORZAR aunque el PC tenga ventas más nuevas.' : ''} ¿Seguir?`)) return;
     const c = getSupabaseClient();
     if (!c) return;
@@ -125,6 +150,50 @@ export function SoporteRemotoCliente({ clienteId }: { clienteId: string }) {
         <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
           <input type="checkbox" checked={forzar} onChange={(e) => setForzar(e.target.checked)} /> Forzar
         </label>
+      </div>
+
+      {/* Reparar datos del PC sin compilar: ajustes (localStorage) y registros (IndexedDB). */}
+      <div className="rounded-lg border border-slate-800 p-3 mb-3 space-y-2">
+        <p className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5"><Database className="w-3.5 h-3.5" /> Reparar datos del PC</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={soloLectura} onClick={() => enviar('listar_tablas')} className={boton}>Ver tablas</button>
+          <input value={tabla} onChange={(e) => setTabla(e.target.value)} placeholder="Tabla (ej. productos, ventas)" className={`${select} w-48`} />
+          <input value={buscarRegistro} onChange={(e) => setBuscarRegistro(e.target.value)} placeholder="Buscar texto (opcional)" className={`${select} w-48`} />
+          <button disabled={soloLectura || !tabla} onClick={() => enviar('leer_registros', { tabla: tabla.trim(), buscar: buscarRegistro.trim() || undefined, limite: 50 })} className={boton}>Ver registros</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={registroId} onChange={(e) => setRegistroId(e.target.value)} placeholder="Id del registro" className={`${select} w-56`} />
+          <input value={cambiosJson} onChange={(e) => setCambiosJson(e.target.value)} placeholder='Cambios en JSON, ej. {"stock": 10}' className={`${select} flex-1 min-w-[220px] font-mono`} />
+          <button disabled={soloLectura || !tabla || !registroId || !cambiosJson} onClick={() => {
+            try { enviar('cambiar_registro', { tabla: tabla.trim(), id: registroId.trim(), cambios: JSON.parse(cambiosJson) }); }
+            catch { setError('Los cambios no son un JSON válido'); }
+          }} className={boton}>Cambiar</button>
+          <button disabled={soloLectura || !tabla || !registroId} onClick={() => enviar('borrar_registro', { tabla: tabla.trim(), id: registroId.trim() })} className={`${boton} text-red-300`}>Borrar</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={clave} onChange={(e) => setClave(e.target.value)} placeholder="Ajuste (clave de localStorage); vacío lista todas" className={`${select} w-72`} />
+          <button disabled={soloLectura} onClick={() => enviar('leer_ajuste', clave.trim() ? { clave: clave.trim() } : {})} className={boton}>Ver ajuste</button>
+          <input value={valorAjuste} onChange={(e) => setValorAjuste(e.target.value)} placeholder="Valor nuevo" className={`${select} flex-1 min-w-[180px] font-mono`} />
+          <button disabled={soloLectura || !clave || !valorAjuste} onClick={() => enviar('cambiar_ajuste', { clave: clave.trim(), valor: valorAjuste })} className={boton}>Cambiar</button>
+          <button disabled={soloLectura || !clave} onClick={() => enviar('cambiar_ajuste', { clave: clave.trim(), borrar: true })} className={`${boton} text-red-300`}>Borrar</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={soloLectura} onClick={() => enviar('deshacer_ultimo')} className={boton}><Undo2 className="w-3.5 h-3.5" /> Deshacer el último cambio</button>
+          <button disabled={soloLectura} onClick={() => enviar('sincronizar')} className={boton}><RefreshCw className="w-3.5 h-3.5" /> Sincronizar ahora</button>
+        </div>
+      </div>
+
+      {/* Arreglos de código sin compilar: la pantalla publicada con scripts/publicar-pantalla.mjs. */}
+      <div className="rounded-lg border border-slate-800 p-3 mb-3 space-y-2">
+        <p className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5"><MonitorCog className="w-3.5 h-3.5" /> Pantalla de la caja (arreglos sin compilar)</p>
+        <p className="text-[11px] text-slate-500">Desde Electron 2.0.15. La caja baja sola la pantalla publicada cada 30 minutos y la usa al reiniciar; aquí se puede aplicar al momento.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={soloLectura} onClick={() => enviar('estado_pantalla')} className={boton}>Estado</button>
+          <button disabled={soloLectura} onClick={() => enviar('actualizar_pantalla', { aplicar: true })} className={boton}><Download className="w-3.5 h-3.5" /> Bajar y aplicar ya</button>
+          <button disabled={soloLectura} onClick={() => enviar('actualizar_pantalla', { aplicar: false })} className={boton}>Bajar para el próximo arranque</button>
+          <button disabled={soloLectura} onClick={() => enviar('pantalla_de_fabrica')} className={`${boton} text-amber-300`}><RotateCcw className="w-3.5 h-3.5" /> Volver a la de fábrica</button>
+          <button disabled={soloLectura} onClick={() => enviar('limpiar_cache')} className={boton}>Limpiar caché</button>
+        </div>
       </div>
 
       {error && <p className="text-red-400 text-xs mb-3">{error}</p>}

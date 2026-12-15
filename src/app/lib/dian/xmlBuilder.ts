@@ -54,6 +54,50 @@ const FABRICANTE_SOFTWARE = `    <ext:UBLExtension>
       </ext:ExtensionContent>
     </ext:UBLExtension>`;
 
+/** Pares Name/Value de las extensiones del documento POS. */
+const paresExtension = (pares: Array<[string, string | number]>) =>
+  pares.map(([n, v]) => `            <Name>${n}</Name>\n            <Value>${escapeXml(String(v))}</Value>`).join('\n');
+
+/**
+ * Datos del comprador y de la caja: el anexo del documento equivalente POS
+ * (10.2.1.1 y 10.2.1.2, reglas DEPD13 a DEPD36) los exige en todo documento,
+ * aunque el negocio no maneje puntos ni varias cajas.
+ */
+function extensionesPos(factura: FacturaElectronicaDian, subtotal: number): string {
+  const emisor = factura.emisor;
+  const cajero = factura.cajero?.trim() || emisor.nombreComercial || emisor.nombreORazonSocial || 'Cajero';
+  const ubicacion = factura.ubicacionCaja?.trim() || emisor.direccion || 'Principal';
+  return `    <ext:UBLExtension>
+      <ext:ExtensionContent>
+        <BeneficiosComprador>
+          <InformacionBeneficiosComprador>
+${paresExtension([
+    ['Codigo', factura.adquirente.numeroDocumento || '222222222222'],
+    ['NombresApellidos', factura.adquirente.nombreORazonSocial || 'Consumidor final'],
+    ['Puntos', 0],
+  ])}
+          </InformacionBeneficiosComprador>
+        </BeneficiosComprador>
+      </ext:ExtensionContent>
+    </ext:UBLExtension>
+    <ext:UBLExtension>
+      <ext:ExtensionContent>
+        <PuntoVenta>
+          <InformacionCajaVenta>
+${paresExtension([
+    ['PlacaCaja', factura.placaCaja?.trim() || 'CAJA1'],
+    ['UbicaciónCaja', ubicacion],
+    ['Cajero', cajero],
+    ['TipoCaja', 'POS'],
+    ['CódigoVenta', factura.numeroFactura],
+    ['SubTotal', subtotal.toFixed(2)],
+  ])}
+          </InformacionCajaVenta>
+        </PuntoVenta>
+      </ext:ExtensionContent>
+    </ext:UBLExtension>`;
+}
+
 export function construirXmlFactura(factura: FacturaElectronicaDian, extension: DianExtensionData): string {
   const emisor = factura.emisor;
   const esPos = factura.tipoDocumento === 'documento_equivalente';
@@ -69,7 +113,7 @@ export function construirXmlFactura(factura: FacturaElectronicaDian, extension: 
   const fecha = fechaColombia(factura.fechaEmision);
   const cobraIva = doc.tributos.some((t) => t.codigo === '01');
 
-  const extensiones = construirBloqueDianExtensions(emisor, extension, esPos ? FABRICANTE_SOFTWARE : '');
+  const extensiones = construirBloqueDianExtensions(emisor, extension, esPos ? `${FABRICANTE_SOFTWARE}\n${extensionesPos(factura, doc.brutoLineas)}` : '');
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -92,6 +136,6 @@ ${extensiones}
 ${bloqueEmisor(emisor, extension.prefix, cobraIva)}
 ${bloqueAdquirente(factura.adquirente)}
 ${bloquePago(factura.pago, fecha)}
-${[bloqueTributosDocumento(doc), esPos ? '' : bloqueRetenciones(factura.retenciones), bloqueTotales(doc), bloqueLineas(doc.lineas, 'InvoiceLine', 'InvoicedQuantity')].filter(Boolean).join('\n')}
+${[bloqueTributosDocumento(doc), esPos ? '' : bloqueRetenciones(factura.retenciones), bloqueTotales(doc), bloqueLineas(doc.lineas, 'InvoiceLine', 'InvoicedQuantity', esPos)].filter(Boolean).join('\n')}
 </Invoice>`;
 }

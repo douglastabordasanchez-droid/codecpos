@@ -31,6 +31,10 @@ import { iniciarAutoUpdater, checarActualizaciones, instalarActualizacionAhora }
 import * as dianSecrets from './dianSecrets.js';
 import * as dianSigner from './dianSigner.js';
 import * as dianSoapClient from './dianSoapClient.js';
+import {
+  rutaPantallaAlArrancar, vigilarVentana, iniciarPantallaRemota, revisarPantalla, estadoPantalla, volverDeFabrica,
+  limpiarCacheNavegador, ventanaDe,
+} from './pantallaRemota.js';
 
 const STORAGE_PARTITION = 'persist:codecpos';
 
@@ -1436,10 +1440,17 @@ function configurarPuertoSerie(win) {
     details.deviceType === 'serial' && esPuertoBascula(details.device));
 }
 
+/** true si la ventana abrió una pantalla descargada (arreglos sin compilar) y no la de fábrica. */
+let usandoPantallaDescargada = false;
+
 function createWindow() {
   const iconPath   = findIcon();
   const preloadPath = findPreload();
-  const indexPath  = findIndexHtml();
+  const indexFabrica = findIndexHtml();
+  // Solo en el programa instalado: en desarrollo siempre se usa Vite.
+  const indexDescargada = app.isPackaged ? rutaPantallaAlArrancar() : null;
+  usandoPantallaDescargada = !!indexDescargada;
+  const indexPath  = indexDescargada || indexFabrica;
 
   // La ventana nunca puede ser más grande que la pantalla. Con un mínimo fijo
   // de 1100×700, en terminales cuadradas de 1024×768 (SAT y similares) Windows
@@ -1629,6 +1640,7 @@ function createWindow() {
         try { fs.unlinkSync(GPU_SAFE_MODE_FLAG); } catch { /* no-op */ }
       }, 20000);
     });
+    vigilarVentana(mainWindow, indexFabrica, usandoPantallaDescargada);
     mainWindow.loadFile(indexPath).catch(err => {
       console.error('❌ Error cargando index.html:', err.message);
       // Mostrar página de error descriptiva
@@ -1693,6 +1705,20 @@ function createWindow() {
 
   mainWindow.on('closed', () => { mainWindow = null; });
 }
+
+// ── Pantalla descargada (arreglos sin compilar, ver electron/pantallaRemota.js) ──
+ipcMain.handle('pantalla:estado', async () => estadoPantalla(usandoPantallaDescargada));
+ipcMain.handle('pantalla:revisar', async (evento, opciones) => {
+  const r = await revisarPantalla({ aplicar: !!opciones?.aplicar, ventana: ventanaDe(evento) });
+  if (r?.seRecarga && (r.nueva || r.retirada)) usandoPantallaDescargada = !!r.nueva;
+  return r;
+});
+ipcMain.handle('pantalla:de-fabrica', async (evento) => {
+  const r = volverDeFabrica(ventanaDe(evento));
+  usandoPantallaDescargada = false;
+  return r;
+});
+ipcMain.handle('pantalla:limpiar-cache', async () => limpiarCacheNavegador());
 
 // ── IPC Handlers ──────────────────────────────────────────────────────────────
 ipcMain.handle('get-machine-id', async () => {
@@ -3377,6 +3403,17 @@ app.whenReady().then(async () => {
   // 🛡️ Caja negra: primera línea del día — usuario de Windows activo y si
   // arrancó sobre un perfil temporal (síntoma típico de "se me borró todo").
   fileLogger.logAppStart({ appVersion: app.getVersion(), platform: process.platform });
+
+  // Arreglos de la pantalla sin compilar: revisa al minuto y cada 30 minutos.
+  if (app.isPackaged) {
+    try {
+      iniciarPantallaRemota({
+        indexFabrica: findIndexHtml(),
+        equipo: () => getRealMachineUUID(),
+        logger: (...partes) => fileLogger.writeLog('INFO', `[pantalla] ${partes.join(' ')}`),
+      });
+    } catch (e) { console.error('No se pudo iniciar la pantalla descargada:', e?.message); }
+  }
 
   // 🛡️ DIAGNÓSTICO: estado real de aceleración por GPU en este equipo.
   // Esto es lo que permite CONFIRMAR o DESCARTAR con evidencia (no hipótesis)

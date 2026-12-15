@@ -14,7 +14,7 @@ import { getSupabaseClient } from './supabase/config';
 import { getLinkedClienteId } from './supabase/tenantLink';
 import { comprimirJson, descomprimirBlob } from './supabase/backupCloudService';
 import { backupService } from './backupService';
-import { dbManager } from './indexedDB';
+import { dbManager, openDB } from './indexedDB';
 import { logger } from './logger';
 
 const BUCKET = 'respaldos-nube';
@@ -132,6 +132,45 @@ async function antesDeRestaurar(backup: any, forzar: boolean) {
   return { pcAntes: { ventas: ventasPC.length, ultimaVenta: ultimaPC, copiaGuardada: !!copia }, archivo };
 }
 
+// ── Herramientas para reparar datos sin compilar ─────────────────────────
+// Leen y corrigen ajustes (localStorage) y registros (IndexedDB) puntuales.
+// Siempre devuelven cómo estaba antes, y guardan una copia para deshacer.
+
+const LIMITE_TEXTO = 200_000;
+const recortar = (t: string) => (t.length > LIMITE_TEXTO ? `${t.slice(0, LIMITE_TEXTO)}… (${t.length} caracteres)` : t);
+const CLAVE_COPIA = 'codec_soporte_copias';
+
+/** Guarda lo que había antes de un cambio remoto (las últimas 30) para poder deshacerlo. */
+function guardarCopia(tipo: 'ajuste' | 'registro', destino: string, antes: unknown) {
+  try {
+    const lista = JSON.parse(localStorage.getItem(CLAVE_COPIA) || '[]');
+    lista.unshift({ tipo, destino, antes, fecha: new Date().toISOString() });
+    localStorage.setItem(CLAVE_COPIA, JSON.stringify(lista.slice(0, 30)));
+  } catch { /* sin espacio: el resultado de la orden igual trae el valor anterior */ }
+}
+
+async function nombresDeTablas(): Promise<string[]> {
+  const db = await dbManager.ensureDB();
+  return Array.from(db.objectStoreNames);
+}
+
+async function exigirTabla(tabla: unknown): Promise<string> {
+  const t = String(tabla || '');
+  const tablas = await nombresDeTablas();
+  if (!tablas.includes(t)) throw new Error(`No existe la tabla «${t}». Tablas: ${tablas.join(', ')}`);
+  return t;
+}
+
+/** Valor de un registro sin las fotos en base64, que harían el resultado enorme. */
+function sinFotos(r: any) {
+  if (!r || typeof r !== 'object') return r;
+  const copia: any = Array.isArray(r) ? [...r] : { ...r };
+  for (const k of Object.keys(copia)) {
+    if (typeof copia[k] === 'string' && copia[k].startsWith('data:') && copia[k].length > 500) copia[k] = `[imagen de ${copia[k].length} caracteres]`;
+  }
+  return copia;
+}
+
 async function ejecutar(cmd: Comando): Promise<any> {
   const electron = (window as any).electron;
   const p = cmd.parametros || {};
@@ -179,6 +218,107 @@ async function ejecutar(cmd: Comando): Promise<any> {
     case 'recargar':
       setTimeout(() => window.location.reload(), 3000);
       return { seRecarga: true };
+
+    // ── Ajustes (localStorage) ──
+    case 'leer_ajuste': {
+      if (!p.clave) {
+        const claves = Object.keys(localStorage).sort();
+        return { claves: claves.filter((c) => !p.buscar || c.toLowerCase().includes(String(p.buscar).toLowerCase())) };
+      }
+      const valor = localStorage.getItem(String(p.clave));
+      return { clave: p.clave, existe: valor !== null, valor: valor === null ? null : recortar(valor) };
+    }
+    case 'cambiar_ajuste': {
+      if (!p.clave) throw new Error('Falta parametros.clave');
+      const clave = String(p.clave);
+      const antes = localStorage.getItem(clave);
+      guardarCopia('ajuste', clave, antes);
+      if (p.borrar === true) localStorage.removeItem(clave);
+      else {
+        if (p.valor === undefined) throw new Error('Falta parametros.valor (o borrar: true)');
+        localStorage.setItem(clave, typeof p.valor === 'string' ? p.valor : JSON.stringify(p.valor));
+      }
+      if (p.recargar) setTimeout(() => window.location.reload(), 3000);
+      return { clave, antes: antes === null ? null : recortar(antes), borrado: p.borrar === true, seRecarga: !!p.recargar };
+    }
+
+    // ── Registros (IndexedDB) ──
+    case 'listar_tablas': {
+      const g = await openDB();
+      const tablas = await nombresDeTablas();
+      const conteos: Record<string, number> = {};
+      for (const t of tablas) { try { conteos[t] = (await g.getAll(t)).length; } catch { conteos[t] = -1; } }
+      return { tablas: conteos };
+    }
+    case 'leer_registros': {
+      const tabla = await exigirTabla(p.tabla);
+      const g = await openDB();
+      let filas = await g.getAll(tabla);
+      if (p.id) filas = filas.filter((f: any) => String(f?.id ?? f?.key ?? '') === String(p.id));
+      if (p.campo) filas = filas.filter((f: any) => String(f?.[p.campo] ?? '') === String(p.valor ?? ''));
+      if (p.buscar) { const q = String(p.buscar).toLowerCase(); filas = filas.filter((f: any) => JSON.stringify(f).toLowerCase().includes(q)); }
+      const total = filas.length;
+      if (p.ordenar) filas = [...filas].sort((a: any, b: any) => String(b?.[p.ordenar] ?? '').localeCompare(String(a?.[p.ordenar] ?? '')));
+      const limite = Math.min(Number(p.limite) || 50, 500);
+      return { tabla, total, mostrando: Math.min(total, limite), filas: filas.slice(0, limite).map(sinFotos) };
+    }
+    case 'cambiar_registro': {
+      const tabla = await exigirTabla(p.tabla);
+      if (!p.id || !p.cambios || typeof p.cambios !== 'object') throw new Error('Faltan parametros.id y parametros.cambios');
+      const g = await openDB();
+      const antes = await g.get(tabla, String(p.id));
+      if (!antes && !p.crear) throw new Error(`No hay registro ${p.id} en ${tabla} (usa crear: true para crearlo)`);
+      guardarCopia('registro', `${tabla}/${p.id}`, antes);
+      const despues = { ...(antes || { id: p.id }), ...p.cambios };
+      await g.put(tabla, despues);
+      if (p.recargar) setTimeout(() => window.location.reload(), 3000);
+      return { tabla, id: p.id, antes: sinFotos(antes), despues: sinFotos(despues), seRecarga: !!p.recargar };
+    }
+    case 'borrar_registro': {
+      const tabla = await exigirTabla(p.tabla);
+      if (!p.id) throw new Error('Falta parametros.id');
+      const g = await openDB();
+      const antes = await g.get(tabla, String(p.id));
+      if (!antes) throw new Error(`No hay registro ${p.id} en ${tabla}`);
+      guardarCopia('registro', `${tabla}/${p.id}`, antes);
+      await g.delete(tabla, String(p.id));
+      return { tabla, id: p.id, borrado: sinFotos(antes) };
+    }
+    case 'deshacer_ultimo': {
+      const lista = JSON.parse(localStorage.getItem(CLAVE_COPIA) || '[]');
+      const ultimo = lista.shift();
+      if (!ultimo) throw new Error('No hay cambios remotos para deshacer');
+      if (ultimo.tipo === 'ajuste') {
+        if (ultimo.antes === null) localStorage.removeItem(ultimo.destino); else localStorage.setItem(ultimo.destino, ultimo.antes);
+      } else {
+        const [tabla, ...resto] = String(ultimo.destino).split('/');
+        const id = resto.join('/');
+        const g = await openDB();
+        if (ultimo.antes) await g.put(tabla, ultimo.antes); else await g.delete(tabla, id);
+      }
+      localStorage.setItem(CLAVE_COPIA, JSON.stringify(lista));
+      return { deshecho: { tipo: ultimo.tipo, destino: ultimo.destino, fecha: ultimo.fecha } };
+    }
+
+    // ── Sincronización ──
+    case 'sincronizar': {
+      const { syncService } = await import('./syncService');
+      await syncService.forceSyncNow();
+      return { ok: true, estado: await syncService.getSyncStats().catch(() => null) };
+    }
+
+    // ── Pantalla descargada (actualizaciones sin compilar) ──
+    case 'estado_pantalla':
+    case 'actualizar_pantalla':
+    case 'pantalla_de_fabrica':
+    case 'limpiar_cache': {
+      const pantalla = electron?.pantalla;
+      if (!pantalla) throw new Error('Esta caja no tiene la versión con actualizaciones sin compilar');
+      if (cmd.accion === 'estado_pantalla') return pantalla.estado();
+      if (cmd.accion === 'actualizar_pantalla') return pantalla.revisar({ aplicar: p.aplicar !== false });
+      if (cmd.accion === 'pantalla_de_fabrica') return pantalla.deFabrica();
+      return pantalla.limpiarCache();
+    }
     default:
       throw new Error(`Acción desconocida: ${cmd.accion}`);
   }

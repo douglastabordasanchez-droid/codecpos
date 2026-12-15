@@ -42,6 +42,13 @@ contextBridge.exposeInMainWorld('electron', {
    * Versión instalada de la app (usada para detectar arranques post-actualización)
    */
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  // Arreglos de la pantalla sin compilar (ver electron/pantallaRemota.js).
+  pantalla: {
+    estado: () => ipcRenderer.invoke('pantalla:estado'),
+    revisar: (opciones) => ipcRenderer.invoke('pantalla:revisar', opciones),
+    deFabrica: () => ipcRenderer.invoke('pantalla:de-fabrica'),
+    limpiarCache: () => ipcRenderer.invoke('pantalla:limpiar-cache'),
+  },
 
   /**
    * Versiones de runtime (Electron/Chrome/Node) -- pantalla "Acerca del
