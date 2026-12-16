@@ -4345,6 +4345,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
 
       <PesoRapido
         claro={!darkMode}
+        libras={tipoNegocio === 'salsamentaria'}
         productos={productosPesoRapido}
         bloqueado={!!productoPesable || mostrarPago || showPagoModal || showPagoMixtoModal || mostrarTicket || showProductoNuevoModal || showProductoManualModal}
         onAgregar={(id, kg) => agregarProductoPesable(kg, productos.find((p) => p.id === id) || null)}

@@ -1329,6 +1329,7 @@ export default function VenderPage() {
       {modalEspera}
       {escaner}
       <PesoRapido
+        libras={miNegocio?.tipoNegocio === 'salsamentaria'}
         productos={productosPesoRapido}
         bloqueado={!!pesando || mostrarCheckout || mostrarScanner}
         onAgregar={(id, kg) => { const p = productos.find((x) => x.id === id); if (p) agregarPesado(p, kg); }}

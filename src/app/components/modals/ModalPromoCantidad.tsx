@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, Tag, X, Check, Scale, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { dbManager } from '../../lib/indexedDB';
+import { useBusinessContext } from '../../contexts/BusinessContext';
 import { crearPromocion, actualizarPromocion, type Promocion } from '../../lib/promocionesService';
 import {
   cantidadParaGuardar, cantidadParaMostrar, porcentajeAhorro, precioUnitarioPromo, textoPromo, KILOS_POR_LIBRA, type UnidadPromo,
@@ -21,6 +22,7 @@ const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 export function ModalPromoCantidad({ promo, onCerrar, onGuardada }: {
   promo?: Promocion | null; onCerrar: () => void; onGuardada: () => void;
 }) {
+  const esSalsamentaria = useBusinessContext().tipoNegocio === 'salsamentaria';
   const [productos, setProductos] = useState<ProductoLista[]>([]);
   const [busqueda, setBusqueda] = useState('');
   const [productoId, setProductoId] = useState<string>(promo?.productos?.[0] || '');
@@ -33,9 +35,9 @@ export function ModalPromoCantidad({ promo, onCerrar, onGuardada }: {
 
   useEffect(() => {
     dbManager.getAllProductos().then((l: any[]) => setProductos((l || []).map((p) => ({
-      id: String(p.id), nombre: String(p.nombre || ''), precio: Number(p.precio) || 0, pesable: !!p.pesable || p.tipoProducto === 'granel', categoria: p.categoria, codigo: p.codigo,
+      id: String(p.id), nombre: String(p.nombre || ''), precio: Number(p.precio) || 0, pesable: !!p.pesable || (esSalsamentaria && p.tipoProducto === 'granel'), categoria: p.categoria, codigo: p.codigo,
     })))).catch(() => setProductos([]));
-  }, []);
+  }, [esSalsamentaria]);
 
   const producto = productos.find((p) => p.id === productoId);
   const pesable = !!producto?.pesable;

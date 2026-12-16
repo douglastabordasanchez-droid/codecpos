@@ -66,6 +66,7 @@ interface CategoriaGlobal {
 export default function ProductosPage() {
   const { darkMode, triggerRefresh } = usePOS();
   const { tipoNegocio: tipoNegocioActual } = useBusinessContext();
+  const esSalsamentaria = tipoNegocioActual === 'salsamentaria';
   const { tiendaActual, tiendas, cambiarTienda } = useMultitienda();
   const { usuarioActual } = useAuth();
 
@@ -153,7 +154,12 @@ export default function ProductosPage() {
   useEffect(() => {
     const actualizarInventario = () => loadProductos();
     window.addEventListener('codecpos:inventario-actualizado', actualizarInventario);
-    return () => window.removeEventListener('codecpos:inventario-actualizado', actualizarInventario);
+    // Lo que baja de la nube aparece sin salir de la pantalla (primera vez en un computador nuevo).
+    window.addEventListener('codecpos:productos-sincronizados', actualizarInventario);
+    return () => {
+      window.removeEventListener('codecpos:inventario-actualizado', actualizarInventario);
+      window.removeEventListener('codecpos:productos-sincronizados', actualizarInventario);
+    };
   // loadProductos no depende de estado externo salvo la tienda activa.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tiendaActual?.id]);
@@ -600,8 +606,8 @@ export default function ProductosPage() {
                 <div className={`absolute right-0 top-12 z-30 min-w-[180px] overflow-hidden rounded-xl border shadow-xl ${darkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white'}`}>
                   <button type="button" onClick={descargarCSV} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><Download className="w-4 h-4" />Descargar CSV</button>
                   <button type="button" onClick={descargarExcel} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Descargar Excel</button>
-                  <button type="button" onClick={() => { setShowExportMenu(false); void import('../../lib/importarProductos').then(({ descargarPlantilla }) => descargarPlantilla()); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Plantilla vacía (Excel)</button>
-                  <button type="button" onClick={() => { setShowExportMenu(false); void bajarMisProductosExcel(); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition border-t ${darkMode ? 'border-slate-700 hover:bg-slate-700' : 'border-slate-100 hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Mis productos para editar (Excel)</button>
+                  <button type="button" onClick={() => { setShowExportMenu(false); void import('../../lib/importarProductos').then(({ descargarPlantilla }) => descargarPlantilla(undefined, esSalsamentaria)); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />{esSalsamentaria ? 'Plantilla vacía (Excel)' : 'Plantilla de productos (Excel)'}</button>
+                  {esSalsamentaria && <button type="button" onClick={() => { setShowExportMenu(false); void bajarMisProductosExcel(); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition border-t ${darkMode ? 'border-slate-700 hover:bg-slate-700' : 'border-slate-100 hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Mis productos para editar (Excel)</button>}
                 </div>
               )}
             </div>

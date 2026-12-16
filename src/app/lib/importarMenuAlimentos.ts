@@ -36,7 +36,7 @@ function clave(t: string): string {
 
 /** Plantilla vacía (la misma de Inventario). */
 export function descargarPlantillaMenu(nombreNegocio?: string): void {
-  descargarPlantilla(nombreNegocio, false);
+  descargarPlantilla(nombreNegocio);
 }
 
 /** El menú actual en la plantilla, listo para editar en Excel y volver a subir. */

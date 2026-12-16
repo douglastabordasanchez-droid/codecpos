@@ -44,14 +44,14 @@ export const COLUMNAS: Columna[] = [
 
 /** Solo en la plantilla de inventario (el menú de Alimentos usa COLUMNAS tal cual). */
 const COLUMNA_ID: Columna = { campo: 'id_codec', encabezado: 'ID CODEC POS (no cambiar)', ayuda: 'Identifica el producto para actualizarlo sin repetirlo. Déjalo vacío en los productos nuevos.', ejemplo: ['', '', ''], sinonimos: [] };
-const COLUMNA_VENTA: Columna = { campo: 'se_vende_por', encabezado: 'Se vende por', ayuda: 'Unidad, Libra o Kilo. Con Libra o Kilo el producto se pesa en la báscula, y el precio, el costo y el stock de esa fila van en esa medida.', ejemplo: ['Unidad', 'Unidad', 'Unidad'], sinonimos: ['venta por', 'forma de venta', 'tipo de venta'] };
+const COLUMNA_VENTA: Columna = { campo: 'se_vende_por', encabezado: 'Se vende por', ayuda: 'Unidad, Libra o Kilo. Con Libra o Kilo el producto se pesa en la báscula, y el precio, el costo y el stock de esa fila van en esa medida.', ejemplo: ['Unidad', 'Unidad', 'Unidad'], sinonimos: [] };
 export const TODAS_LAS_COLUMNAS: Columna[] = [COLUMNA_ID, COLUMNA_VENTA, ...COLUMNAS];
 
 const normalizar = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[%_.\-]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // ── Plantilla ──────────────────────────────────────────────────────────────
 
-export function descargarPlantilla(nombreNegocio?: string, conPeso = true): void {
+export function descargarPlantilla(nombreNegocio?: string, conPeso = false): void {
   const columnas = conPeso ? [...COLUMNAS, COLUMNA_VENTA] : COLUMNAS;
   const libro = XLSX.utils.book_new();
   const filas = [

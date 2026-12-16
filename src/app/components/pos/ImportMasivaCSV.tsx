@@ -738,7 +738,7 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
 
           <div className="p-6 space-y-6">
             {/* Selector de tipo de negocio */}
-            {showPlantillas && (
+            {showPlantillas && tipoNegocioGlobal === 'salsamentaria' && (
               <Card className={`p-4 flex flex-wrap items-center gap-3 ${darkMode ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-emerald-50 border-emerald-200'}`}>
                 <div className="flex-1 min-w-[240px]">
                   <p className={`font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>¿Ya tienes los productos cargados?</p>

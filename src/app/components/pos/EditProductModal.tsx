@@ -57,7 +57,9 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
   }, [product, tipoNegocioGlobal]);
 
   if (!isOpen || !formData) return null;
-  const porPeso = !!formData.pesable || formData.tipoProducto === 'granel';
+  // Solo salsamentaria: Mascotas maneja su granel desde su propio módulo.
+  const esSalsamentaria = tipoNegocioGlobal === 'salsamentaria';
+  const porPeso = esSalsamentaria && (!!formData.pesable || formData.tipoProducto === 'granel');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -370,7 +372,7 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
               )}
 
               {/* Por peso: la nube lo guarda como producto a granel (tipoProducto). */}
-              <div className="col-span-2">
+              {esSalsamentaria && <div className="col-span-2">
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -386,7 +388,7 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                     <span className="block font-normal opacity-70">Al ponerlo en la báscula la caja calcula el valor. El stock va en kilos.</span>
                   </span>
                 </label>
-              </div>
+              </div>}
 
               {/* Checkbox IVA */}
               <div className="col-span-2">

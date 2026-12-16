@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
+import { useMiNegocio } from '../hooks/useMiNegocio';
 import { soloAgregar } from '../lib/restriccionesEmpleado';
 import {
   TODAS_LAS_COLUMNAS, descargarPlantilla, descargarPlantillaConProductos, importarProductos, leerArchivoProductos, productosDeLaNube,
@@ -22,6 +23,9 @@ const boton = 'h-11 px-4 rounded-xl text-sm font-semibold inline-flex items-cent
 export default function ImportarProductosPage() {
   const { empleado } = usePwaAuth();
   const navigate = useNavigate();
+  const { miNegocio } = useMiNegocio();
+  // Marcar libra o kilo en Excel es solo de salsamentaria; los demás siguen con la plantilla de siempre.
+  const esSalsamentaria = miNegocio?.tipoNegocio === 'salsamentaria';
   const entradaRef = useRef<HTMLInputElement>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [leido, setLeido] = useState<ArchivoLeido | null>(null);
@@ -121,13 +125,15 @@ export default function ImportarProductosPage() {
           <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0"><FileSpreadsheet className="w-6 h-6" /></div>
           <div className="flex-1">
             <p className="text-white font-bold">1. Descarga la plantilla</p>
-            <p className="text-slate-400 text-sm">«Mis productos» trae lo que ya tienes cargado para marcar cuáles van por libra o kilo, escribir el peso y corregir precios. La vacía sirve para agregar productos nuevos.</p>
+            <p className="text-slate-400 text-sm">{esSalsamentaria
+              ? '«Mis productos» trae lo que ya tienes cargado para marcar cuáles van por libra o kilo, escribir el peso y corregir precios. La vacía sirve para agregar productos nuevos.'
+              : 'Un Excel con las columnas listas, 3 ejemplos y una hoja de instrucciones. Solo Nombre y Precio de venta son obligatorios.'}</p>
           </div>
           <div className="flex flex-col gap-2 shrink-0">
-            <button onClick={bajarMisProductos} disabled={bajando} className={`${boton} bg-emerald-600 hover:bg-emerald-700 text-white`}>
+            {esSalsamentaria && <button onClick={bajarMisProductos} disabled={bajando} className={`${boton} bg-emerald-600 hover:bg-emerald-700 text-white`}>
               {bajando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Mis productos
-            </button>
-            <button onClick={() => descargarPlantilla()} className={`${boton} bg-slate-800 hover:bg-slate-700 text-white`}><Download className="w-4 h-4" /> Plantilla vacía</button>
+            </button>}
+            <button onClick={() => descargarPlantilla(undefined, esSalsamentaria)} className={`${boton} ${esSalsamentaria ? 'bg-slate-800 hover:bg-slate-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white`}><Download className="w-4 h-4" /> {esSalsamentaria ? 'Plantilla vacía' : 'Descargar plantilla'}</button>
           </div>
         </div>
 

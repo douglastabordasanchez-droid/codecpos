@@ -3,6 +3,9 @@
  * en la caja: al elegir el producto se abre la caja con él en el carrito.
  * También deja la báscula vigilada, para que se conecte sola al enchufarla.
  *
+ * Solo para salsamentaria: los demás negocios con báscula (Mascotas) siguen
+ * igual, con la ventana en la caja y en su módulo.
+ *
  * En la caja y en Veterinaria no se muestra: cada una maneja su propio pesaje.
  */
 import { useEffect, useMemo } from 'react';
@@ -26,17 +29,19 @@ export function PesoRapidoGlobal() {
   const { pathname } = useLocation();
   const { tipoNegocio } = useBusinessContext();
 
-  useEffect(() => vigilarBascula(), []);
+  const esSalsamentaria = tipoNegocio === 'salsamentaria';
+
+  useEffect(() => (esSalsamentaria ? vigilarBascula() : undefined), [esSalsamentaria]);
 
   // En una salsamentaria casi todo se pesa: la ventana viene encendida. Si la
   // apagan en Dispositivos queda en false y no se vuelve a encender.
   useEffect(() => {
-    if (tipoNegocio === 'salsamentaria' && obtenerConfigBascula().popupAlPesar === undefined) {
+    if (esSalsamentaria && obtenerConfigBascula().popupAlPesar === undefined) {
       guardarConfigBascula({ popupAlPesar: true });
     }
-  }, [tipoNegocio]);
+  }, [esSalsamentaria]);
 
-  if (CON_PESAJE_PROPIO.includes(pathname)) return null;
+  if (!esSalsamentaria || CON_PESAJE_PROPIO.includes(pathname)) return null;
   return <VentanaPeso key={pathname} />;
 }
 
@@ -60,6 +65,7 @@ function VentanaPeso() {
   return (
     <PesoRapido
       claro={!darkMode}
+      libras
       productos={productos}
       bloqueado={false}
       bloqueadoAhora={hayVentanaAbierta}

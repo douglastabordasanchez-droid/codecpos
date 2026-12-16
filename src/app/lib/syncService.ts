@@ -383,6 +383,8 @@ function construirEntradaLocalStorage(producto: Producto, existente: any | undef
     categoria: producto.categoria,
     unidad: producto.unidad,
     aplicaIVA: producto.iva > 0,
+    // La caja solo guarda si lleva IVA; la tarifa de la nube (5 o 19) se recuerda para no cambiarla al subir.
+    ivaNube: producto.iva,
     activo: producto.activo,
     imagenUrl: producto.imagenUrl,
     fotosUrls: producto.fotosUrls,
@@ -449,8 +451,9 @@ function sincronizarProductoEnLocalStorage(producto: Producto): void {
  * se congelaba. Aquí se parsea una sola vez, se aplican todos los cambios en
  * memoria, y se escribe una sola vez al final.
  */
-function sincronizarProductosEnLocalStorageBatch(productos: Producto[]): void {
-  if (productos.length === 0) return;
+function sincronizarProductosEnLocalStorageBatch(productos: Producto[]): any[] {
+  const nuevas: any[] = [];
+  if (productos.length === 0) return nuevas;
   try {
     const raw = localStorage.getItem('pos-productos');
     const lista: any[] = raw ? JSON.parse(raw) : [];
@@ -465,12 +468,29 @@ function sincronizarProductosEnLocalStorageBatch(productos: Producto[]): void {
       } else {
         indicePorId.set(producto.id, lista.length);
         lista.push(entrada);
+        nuevas.push(entrada);
       }
     }
     localStorage.setItem('pos-productos', JSON.stringify(lista));
+    return nuevas;
   } catch (error) {
     console.error('[sync] Error sincronizando lote de productos a pos-productos:', error);
+    return [];
   }
+}
+
+/** Campos que, si cambian en la caja, hacen que el producto vuelva a subir. */
+function firmaProductoLocal(p: any): string {
+  return JSON.stringify([
+        p.codigo, p.nombre, p.categoria, p.precio, p.costo, p.stock, p.minStock ?? p.stockMinimo,
+        p.aplicaIVA, p.fechaVencimiento, p.imagenUrl, p.activo,
+        p.esPapeleriaPinateria, p.categoriaEspecifica, p.tematica, p.calibreGlobo, p.colorAcabado,
+        p.marca, p.esDulceria, p.permitirFraccion, p.componentesCombo, p.unidadesPorBolsa,
+        p.ventaPorUnidad, p.lote, p.fotosUrls,
+        p.tipoProducto, p.esBulto, p.pesoBultoKg, p.precioPorKilo, p.rendimientoRaciones, p.especie, p.requiereReceta,
+        // Al final y solo si aplica: no cambia la firma de los demás productos.
+        ...(p.tipoProducto === 'granel' && p.unidad === 'libra' ? ['libra'] : []),
+      ]);
 }
 
 class SyncService {
@@ -799,7 +819,14 @@ class SyncService {
     }
     await quitarProductosLocales(quitar.ids, quitar.idsNube);
     if (actualizados.length > 0) {
-      sincronizarProductosEnLocalStorageBatch(actualizados);
+      const nuevas = sincronizarProductosEnLocalStorageBatch(actualizados);
+      if (nuevas.length > 0) {
+        // Lo que esta caja no tenía y acaba de bajar ya está en la nube tal cual: sin
+        // esto, un computador recién instalado volvía a subir todo el catálogo uno por uno.
+        const hashes: Record<string, string> = { ...((await dbManager.getConfig('productosPushHash')) || {}) };
+        for (const p of nuevas) hashes[p.id] = firmaProductoLocal(p);
+        await dbManager.setConfig('productosPushHash', hashes);
+      }
       console.log('[SYNC] productos-sincronizados dispatch (pull batch)', actualizados.length, performance.now());
       window.dispatchEvent(new CustomEvent('codecpos:productos-sincronizados'));
     }
@@ -1540,7 +1567,7 @@ class SyncService {
       costo: p.costo ?? 0,
       ...(multitiendaEnNube() && idNube ? {} : { stock: p.stock ?? 0 }),
       stock_minimo: p.minStock ?? p.stockMinimo ?? null,
-      iva: p.aplicaIVA ? 19 : 0,
+      iva: p.aplicaIVA ? (Number(p.ivaNube) > 0 ? Number(p.ivaNube) : 19) : 0,
       fecha_vencimiento: p.fechaVencimiento || null,
       foto_url: p.imagenUrl || (Array.isArray(p.fotosUrls) ? p.fotosUrls[0] : null) || null,
       fotos_urls: p.fotosUrls || null,
@@ -1614,18 +1641,7 @@ class SyncService {
     }
     if (!Array.isArray(productos) || productos.length === 0) return;
 
-    const firma = (p: any) =>
-      JSON.stringify([
-        p.codigo, p.nombre, p.categoria, p.precio, p.costo, p.stock, p.minStock ?? p.stockMinimo,
-        p.aplicaIVA, p.fechaVencimiento, p.imagenUrl, p.activo,
-        p.esPapeleriaPinateria, p.categoriaEspecifica, p.tematica, p.calibreGlobo, p.colorAcabado,
-        p.marca, p.esDulceria, p.permitirFraccion, p.componentesCombo, p.unidadesPorBolsa,
-        p.ventaPorUnidad, p.lote, p.fotosUrls,
-        p.tipoProducto, p.esBulto, p.pesoBultoKg, p.precioPorKilo, p.rendimientoRaciones, p.especie, p.requiereReceta,
-        // Al final y solo si aplica: no cambia la firma de los demás productos.
-        ...(p.tipoProducto === 'granel' && p.unidad === 'libra' ? ['libra'] : []),
-      ]);
-
+    const firma = firmaProductoLocal;
     const hashesPrevios: Record<string, string> = (await dbManager.getConfig('productosPushHash')) || {};
     const vaciadoAlEmpezar = inventarioVaciadoEn();
     const pendientes = productos.filter((p) => p?.id && firma(p) !== hashesPrevios[p.id] && !productoFueEliminadoRecientemente(p.id));
