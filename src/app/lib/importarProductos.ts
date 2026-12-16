@@ -8,10 +8,11 @@
  */
 import * as XLSX from 'xlsx';
 import { getSupabaseClient } from './supabase/config';
+import { KILOS_POR_LIBRA } from './promoPrecioCantidad';
 
 export type Campo =
   | 'codigo_barras' | 'nombre' | 'categoria' | 'precio_venta' | 'costo' | 'stock' | 'stock_minimo'
-  | 'iva' | 'unidad' | 'marca' | 'proveedor' | 'fecha_vencimiento' | 'descripcion' | 'talla' | 'color';
+  | 'id_codec' | 'se_vende_por' | 'iva' | 'unidad' | 'marca' | 'proveedor' | 'fecha_vencimiento' | 'descripcion' | 'talla' | 'color';
 
 interface Columna {
   campo: Campo;
@@ -41,18 +42,24 @@ export const COLUMNAS: Columna[] = [
   { campo: 'color', encabezado: 'Color', ayuda: 'Solo si aplica.', ejemplo: ['', '', 'Transparente'], sinonimos: [] },
 ];
 
+/** Solo en la plantilla de inventario (el menú de Alimentos usa COLUMNAS tal cual). */
+const COLUMNA_ID: Columna = { campo: 'id_codec', encabezado: 'ID CODEC POS (no cambiar)', ayuda: 'Identifica el producto para actualizarlo sin repetirlo. Déjalo vacío en los productos nuevos.', ejemplo: ['', '', ''], sinonimos: [] };
+const COLUMNA_VENTA: Columna = { campo: 'se_vende_por', encabezado: 'Se vende por', ayuda: 'Unidad, Libra o Kilo. Con Libra o Kilo el producto se pesa en la báscula, y el precio, el costo y el stock de esa fila van en esa medida.', ejemplo: ['Unidad', 'Unidad', 'Unidad'], sinonimos: ['venta por', 'forma de venta', 'tipo de venta'] };
+export const TODAS_LAS_COLUMNAS: Columna[] = [COLUMNA_ID, COLUMNA_VENTA, ...COLUMNAS];
+
 const normalizar = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[%_.\-]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // ── Plantilla ──────────────────────────────────────────────────────────────
 
-export function descargarPlantilla(nombreNegocio?: string): void {
+export function descargarPlantilla(nombreNegocio?: string, conPeso = true): void {
+  const columnas = conPeso ? [...COLUMNAS, COLUMNA_VENTA] : COLUMNAS;
   const libro = XLSX.utils.book_new();
   const filas = [
-    COLUMNAS.map((c) => c.encabezado + (c.obligatoria ? ' *' : '')),
-    ...[0, 1, 2].map((i) => COLUMNAS.map((c) => c.ejemplo[i])),
+    columnas.map((c) => c.encabezado + (c.obligatoria ? ' *' : '')),
+    ...[0, 1, 2].map((i) => columnas.map((c) => c.ejemplo[i])),
   ];
   const hoja = XLSX.utils.aoa_to_sheet(filas);
-  hoja['!cols'] = COLUMNAS.map((c) => ({ wch: Math.max(12, c.encabezado.length + 4, c.campo === 'nombre' ? 34 : 0) }));
+  hoja['!cols'] = columnas.map((c) => ({ wch: Math.max(12, c.encabezado.length + 4, c.campo === 'nombre' ? 34 : 0) }));
   hoja['!freeze'] = { xSplit: 0, ySplit: 1 };
   XLSX.utils.book_append_sheet(libro, hoja, 'Productos');
 
@@ -67,13 +74,210 @@ export function descargarPlantilla(nombreNegocio?: string): void {
     ['6. Guarda el archivo y súbelo en Inventario › Importar. Antes de cargar verás cada fila revisada.'],
     [''],
     ['Columna', 'Para qué sirve'],
-    ...COLUMNAS.map((c) => [c.encabezado + (c.obligatoria ? ' (obligatoria)' : ''), c.ayuda]),
+    ...columnas.map((c) => [c.encabezado + (c.obligatoria ? ' (obligatoria)' : ''), c.ayuda]),
   ]);
   instrucciones['!cols'] = [{ wch: 26 }, { wch: 100 }];
   XLSX.utils.book_append_sheet(libro, instrucciones, 'Instrucciones');
 
   const nombre = `Plantilla productos${nombreNegocio ? ` ${nombreNegocio}` : ''}.xlsx`.replace(/[\\/:*?"<>|]+/g, '');
   XLSX.writeFile(libro, nombre);
+}
+
+// ── Plantilla con los productos que ya están cargados ──────────────────────
+
+export type SeVendePor = 'Unidad' | 'Libra' | 'Kilo';
+
+/** "kg", "por libra", "LB", "und"... null si no se entiende. */
+export function leerSeVendePor(v: unknown): SeVendePor | null {
+  const t = normalizar(v).replace(/^por /, '').replace(/^el |^la /, '');
+  if (/^(libras?|lbs?)$/.test(t)) return 'Libra';
+  if (/^(kilos?|kgs?|kilogramos?|granel|peso)$/.test(t)) return 'Kilo';
+  if (/^(unidad(es)?|und|uds?|un|u)$/.test(t)) return 'Unidad';
+  return null;
+}
+
+/**
+ * En una salsamentaria, cómo se vende un producto según su nombre. Es solo
+ * una sugerencia que el negocio confirma en el Excel. `confirmar` marca los
+ * que dicen kilo o libra pero pueden ser un paquete ya pesado (Papa Libra).
+ */
+export function sugerirVentaPorPeso(nombre: string, categoria?: string | null): { venta: SeVendePor; confirmar: boolean } {
+  const cat = normalizar(categoria);
+  // Lo que va entre paréntesis suele ser la tara del plato o el rango de peso: "Plato (0,240g)".
+  const n = normalizar(nombre.replace(/\([^)]*\)/g, ' ').replace(/,/g, '.'));
+  const empacado = /\d\s*(g|gr|grs|kg|k|ml|lt?|lb|libras?|kilos?|uds?|und)\b/.test(n) || /unidad/.test(normalizar(nombre));
+  if (empacado) return { venta: 'Unidad', confirmar: false };
+  const fresco = /^(pollo|cerdo|carnes?|quesos?|pescados?)$/.test(cat);
+  const carnico = fresco || /carnic|carnes frias|embutid/.test(cat);
+  if (carnico && /\b(x|precio) kilo\b|\bal detal\b/.test(n)) return { venta: 'Kilo', confirmar: false };
+  if (carnico && /\b(x|precio) libra\b/.test(n)) return { venta: 'Libra', confirmar: false };
+  if (fresco && !/menudencia|moli(pollo|pechuga|express)|quesadill|pulpa|bbq|oferta/.test(n)) return { venta: /\blibra\b/.test(n) ? 'Libra' : 'Kilo', confirmar: false };
+  const comestible = fresco || /congelad|carnic|refrigerad|verdura|fruta|frutos/.test(cat);
+  if (comestible && /\b(kilo|libra|detal|granel)\b/.test(n)) return { venta: 'Unidad', confirmar: true };
+  if (fresco) return { venta: 'Unidad', confirmar: true };
+  return { venta: 'Unidad', confirmar: false };
+}
+
+/** Producto tal como está guardado: si se vende por peso, precio, costo y stock van por kilo. */
+export interface ProductoParaPlantilla {
+  id: string; codigo?: string | null; nombre: string; categoria?: string | null;
+  precio: number; costo?: number | null; stock?: number | null; stockMinimo?: number | null;
+  porPeso: boolean; unidad?: string | null;
+}
+
+const ENCABEZADOS_INVENTARIO = [
+  COLUMNA_ID.encabezado, 'Código', 'Nombre *', 'Categoría', COLUMNA_VENTA.encabezado, 'Precio de venta *', 'Costo',
+  'Stock', 'Stock mínimo', 'Tienes hoy (solo para ver)', 'Revisar',
+];
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** Filas de la plantilla: primero lo que va por peso, luego lo que hay que confirmar y al final el resto. */
+export function filasPlantillaInventario(productos: ProductoParaPlantilla[], tipoNegocio?: string): (string | number)[][] {
+  const filas = productos.map((p) => {
+    const sugerencia = !p.porPeso && tipoNegocio === 'salsamentaria' ? sugerirVentaPorPeso(p.nombre, p.categoria) : null;
+    const venta: SeVendePor = p.porPeso ? (p.unidad === 'libra' ? 'Libra' : 'Kilo') : sugerencia?.venta || 'Unidad';
+    // Lo ya marcado está guardado por kilo; lo sugerido todavía tiene el precio de la lista, tal cual.
+    const f = p.porPeso && venta === 'Libra' ? KILOS_POR_LIBRA : 1;
+    const nota = p.porPeso ? '' : venta !== 'Unidad' ? `Sugerido por ${venta.toLowerCase()}: confirma que el precio es el de ${venta === 'Libra' ? 'una libra' : 'un kilo'}`
+      : sugerencia?.confirmar ? '¿Se pesa en la báscula? Si sí, cambia Unidad por Libra o Kilo' : '';
+    const orden = p.porPeso ? 0 : venta !== 'Unidad' ? 1 : sugerencia?.confirmar ? 2 : 3;
+    return {
+      orden, categoria: p.categoria || '', nombre: p.nombre,
+      fila: [p.id, p.codigo || '', p.nombre, p.categoria || '', venta, r3((Number(p.precio) || 0) * f), r3((Number(p.costo) || 0) * f),
+        '', p.stockMinimo ? r3(Number(p.stockMinimo) / f) : '', r3((Number(p.stock) || 0) / f), nota] as (string | number)[],
+    };
+  });
+  filas.sort((a, b) => a.orden - b.orden || a.categoria.localeCompare(b.categoria, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+  return [ENCABEZADOS_INVENTARIO, ...filas.map((x) => x.fila)];
+}
+
+/** Los productos activos del negocio en la nube, para la plantilla. */
+export async function productosDeLaNube(clienteId: string): Promise<{ productos: ProductoParaPlantilla[]; tipoNegocio?: string }> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('No hay conexión con la nube');
+  const { data: negocio } = await client.from('clientes_pos').select('tipo_negocio').eq('id', clienteId).maybeSingle();
+  const productos: ProductoParaPlantilla[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await client.from('productos')
+      .select('id, codigo_barras, nombre, categoria, precio_venta, costo, stock, stock_minimo, tipo_producto, unidad')
+      .eq('cliente_id', clienteId).neq('activo', false).order('id').range(desde, desde + 999);
+    if (error) throw new Error(error.message);
+    for (const p of (data || []) as any[]) {
+      productos.push({
+        id: p.id, codigo: p.codigo_barras, nombre: p.nombre, categoria: p.categoria, precio: p.precio_venta, costo: p.costo,
+        stock: p.stock, stockMinimo: p.stock_minimo, porPeso: p.tipo_producto === 'granel', unidad: p.unidad,
+      });
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return { productos, tipoNegocio: (negocio as any)?.tipo_negocio || undefined };
+}
+
+/** Los productos guardados en la caja (pos-productos), para la plantilla. */
+export function productosDeLaCaja(lista: any[]): ProductoParaPlantilla[] {
+  return (Array.isArray(lista) ? lista : []).filter((p) => p?.id && p.activo !== false).map((p) => ({
+    id: p.supabaseId || idLimpio(p.id), codigo: p.codigo, nombre: String(p.nombre || ''), categoria: p.categoria, precio: p.precio, costo: p.costo,
+    stock: p.stock, stockMinimo: p.minStock ?? p.stockMinimo, porPeso: !!p.pesable || p.tipoProducto === 'granel', unidad: p.unidad,
+  }));
+}
+
+export function descargarPlantillaConProductos(productos: ProductoParaPlantilla[], tipoNegocio?: string): void {
+  const libro = XLSX.utils.book_new();
+  const filas = filasPlantillaInventario(productos, tipoNegocio);
+  const hoja = XLSX.utils.aoa_to_sheet(filas);
+  hoja['!cols'] = [12, 16, 44, 22, 14, 16, 12, 12, 14, 16, 62].map((wch) => ({ wch }));
+  hoja['!autofilter'] = { ref: `A1:K${filas.length}` };
+  XLSX.utils.book_append_sheet(libro, hoja, 'Productos');
+  const ayuda = XLSX.utils.aoa_to_sheet([
+    ['Cómo actualizar tus productos'], [''],
+    ['1. En "Se vende por" escribe Unidad, Libra o Kilo. Con Libra o Kilo el producto se pesa en la báscula.'],
+    ['2. El precio, el costo y el stock de cada fila van en esa medida: si escribes Libra, el precio es el de una libra (500 g).'],
+    ['3. En "Stock" escribe el peso o las unidades que tienes hoy. Si lo dejas vacío, el stock no cambia.'],
+    ['4. "Revisar" trae sugerencias por el nombre del producto: confírmalas antes de subir el archivo.'],
+    ['5. No cambies la columna ID: con ella se actualiza el producto en vez de repetirse. En un producto nuevo déjala vacía.'],
+    ['6. Guarda el archivo y súbelo en el mismo lugar donde lo descargaste (Importar).'],
+  ]);
+  ayuda['!cols'] = [{ wch: 120 }];
+  XLSX.utils.book_append_sheet(libro, ayuda, 'Instrucciones');
+  XLSX.writeFile(libro, 'Mis productos.xlsx');
+}
+
+/**
+ * Lo escrito en el archivo, como se guarda: lo que va por peso queda por
+ * kilo (la caja cobra por kilo), aunque el negocio lo escriba por libra.
+ */
+export function datosParaGuardar(datos: FilaImportada['datos'], eraPorPeso = false): Record<string, unknown> {
+  const { id_codec: _id, se_vende_por, ...resto } = datos;
+  const limpio: Record<string, unknown> = Object.fromEntries(Object.entries(resto).filter(([, v]) => v !== undefined && v !== ''));
+  if (se_vende_por === 'Libra' || se_vende_por === 'Kilo') {
+    const f = se_vende_por === 'Libra' ? KILOS_POR_LIBRA : 1;
+    for (const c of ['precio_venta', 'costo']) if (typeof limpio[c] === 'number') limpio[c] = r3((limpio[c] as number) / f);
+    for (const c of ['stock', 'stock_minimo']) if (typeof limpio[c] === 'number') limpio[c] = r3((limpio[c] as number) * f);
+    limpio.tipo_producto = 'granel';
+    limpio.unidad = se_vende_por === 'Libra' ? 'libra' : 'kilo';
+  } else if (se_vende_por === 'Unidad' && eraPorPeso) {
+    limpio.tipo_producto = 'fisico';
+    limpio.unidad = 'unidad';
+  }
+  return limpio;
+}
+
+/** Sin el "remote-" que le pone la caja a lo que baja de la nube. */
+const idLimpio = (v: unknown) => String(v ?? '').replace(/^remote-/, '');
+const ID_PERDIDO = 'el producto de ese ID ya no existe; para crearlo de nuevo borra el ID de esa fila';
+
+/**
+ * Aplica el archivo a los productos guardados en la caja (pos-productos).
+ * La nube los recibe en la siguiente sincronización.
+ */
+export function aplicarPlantillaEnCaja(productos: any[], filas: FilaImportada[], tipoNegocio?: string): { productos: any[]; nuevos: number; actualizados: number; errores: string[] } {
+  const lista = [...productos];
+  const porId = new Map<string, number>();
+  const porCodigo = new Map<string, number>();
+  lista.forEach((p, i) => {
+    porId.set(idLimpio(p.id), i);
+    if (p.supabaseId) porId.set(String(p.supabaseId), i);
+    if (p.codigo && !porCodigo.has(String(p.codigo))) porCodigo.set(String(p.codigo), i);
+  });
+  const errores: string[] = [];
+  let nuevos = 0; let actualizados = 0;
+  for (const f of filas) {
+    if (f.errores.length > 0) continue;
+    const id = idLimpio(f.datos.id_codec);
+    const codigo = String(f.datos.codigo_barras || '');
+    const i = (id ? porId.get(id) : undefined) ?? (codigo ? porCodigo.get(codigo) : undefined);
+    if (i === undefined && id) { errores.push(`Fila ${f.fila}: ${ID_PERDIDO}`); continue; }
+    const previo = i === undefined ? null : lista[i];
+    const otro = codigo ? porCodigo.get(codigo) : undefined;
+    if (previo && otro !== undefined && otro !== i) { errores.push(`Fila ${f.fila}: el código ${codigo} ya lo tiene «${lista[otro].nombre}»`); continue; }
+    const d = datosParaGuardar(f.datos, !!previo?.pesable || previo?.tipoProducto === 'granel') as any;
+    const cambios: any = {
+      ...(d.codigo_barras !== undefined && { codigo: d.codigo_barras }),
+      ...(d.nombre !== undefined && { nombre: d.nombre }),
+      ...(d.categoria !== undefined && { categoria: d.categoria }),
+      ...(d.precio_venta !== undefined && { precio: d.precio_venta }),
+      ...(d.costo !== undefined && { costo: d.costo }),
+      ...(d.stock !== undefined && { stock: d.stock }),
+      ...(d.stock_minimo !== undefined && { minStock: d.stock_minimo, stockMinimo: d.stock_minimo }),
+      ...(d.iva !== undefined && { aplicaIVA: Number(d.iva) > 0 }),
+      ...(d.unidad !== undefined && { unidad: d.unidad }),
+      ...(d.marca !== undefined && { marca: d.marca }),
+      ...(d.fecha_vencimiento !== undefined && { fechaVencimiento: d.fecha_vencimiento }),
+      ...(d.talla !== undefined && { talla: d.talla }),
+      ...(d.color !== undefined && { color: d.color }),
+      ...(d.tipo_producto !== undefined && { tipoProducto: d.tipo_producto, pesable: d.tipo_producto === 'granel' }),
+    };
+    if (previo) { lista[i!] = { ...previo, ...cambios }; if (codigo) porCodigo.set(codigo, i!); actualizados++; }
+    else {
+      lista.push({
+        id: `${Date.now()}-${f.fila}-${Math.random().toString(36).slice(2, 9)}`, codigo: '', categoria: 'General', costo: 0, stock: 0,
+        minStock: 0, aplicaIVA: false, tipoNegocio, ...cambios,
+      });
+      if (codigo) porCodigo.set(codigo, lista.length - 1);
+      nuevos++;
+    }
+  }
+  return { productos: lista, nuevos, actualizados, errores };
 }
 
 // ── Lectura y validación ───────────────────────────────────────────────────
@@ -128,7 +332,7 @@ function leerFecha(v: unknown): string | null {
 function reconocerColumna(encabezado: unknown): Campo | null {
   const t = normalizar(encabezado).replace(/\*/g, '').trim();
   if (!t) return null;
-  for (const c of COLUMNAS) {
+  for (const c of TODAS_LAS_COLUMNAS) {
     if (normalizar(c.encabezado).replace(/\*/g, '').trim() === t || c.sinonimos.some((s) => normalizar(s) === t)) return c.campo;
   }
   // Coincidencias parciales comunes ("Precio venta unidad", "Código de barras EAN13"...)
@@ -171,6 +375,7 @@ export async function leerArchivoProductos(archivo: File): Promise<ArchivoLeido>
 
   const filas: FilaImportada[] = [];
   const codigosVistos = new Map<string, number>();
+  const idsVistos = new Map<string, number>();
   for (let i = filaEncabezado + 1; i < matriz.length; i++) {
     const celdas = matriz[i] as unknown[];
     if (!celdas.some((c) => String(c ?? '').trim() !== '')) continue;
@@ -185,6 +390,10 @@ export async function leerArchivoProductos(archivo: File): Promise<ArchivoLeido>
         const n = leerNumero(v);
         if (n === null) errores.push(`"${v}" no es un número válido en ${COLUMNAS.find((c) => c.campo === campo)!.encabezado}`);
         else datos[campo] = n;
+      } else if (campo === 'se_vende_por') {
+        const venta = leerSeVendePor(v);
+        if (!venta) errores.push(`"${v}" no sirve en Se vende por: escribe Unidad, Libra o Kilo`);
+        else datos.se_vende_por = venta;
       } else if (campo === 'fecha_vencimiento') {
         const f = leerFecha(v);
         if (!f) avisos.push(`Fecha "${v}" no reconocida: se deja vacía`);
@@ -203,8 +412,13 @@ export async function leerArchivoProductos(archivo: File): Promise<ArchivoLeido>
       const repetida = codigosVistos.get(codigo);
       if (repetida) errores.push(`Código repetido en el archivo (también en la fila ${repetida})`);
       else codigosVistos.set(codigo, i + 1);
-    } else {
+    } else if (!datos.id_codec) {
       avisos.push('Sin código: se crea como producto nuevo');
+    }
+    if (datos.id_codec) {
+      const repetida = idsVistos.get(String(datos.id_codec));
+      if (repetida) errores.push(`ID repetido en el archivo (también en la fila ${repetida})`);
+      else idsVistos.set(String(datos.id_codec), i + 1);
     }
     filas.push({ fila: i + 1, datos, errores, avisos });
   }
@@ -253,12 +467,33 @@ export async function importarProductos(
       });
     }
 
-    const existentesPorId = new Map([...existentes.values()].map((p: any) => [String(p.id), p]));
+    // Plantilla con los productos cargados: cada fila trae su ID (de la nube o el de la caja).
+    const porIdArchivo = new Map<string, Record<string, unknown>>();
+    const ids = lote.map((f) => idLimpio(f.datos.id_codec)).filter(Boolean);
+    const esUuid = (x: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+    for (const [columna, valores] of [['id', ids.filter(esUuid)], ['local_id', ids]] as const) {
+      for (let k = 0; k < valores.length; k += 100) {
+        const { data, error } = await client.from('productos').select('*').eq('cliente_id', clienteId).in(columna, valores.slice(k, k + 100));
+        if (error) throw new Error(error.message);
+        (data || []).forEach((p: any) => { if (!porIdArchivo.has(String(p[columna]))) porIdArchivo.set(String(p[columna]), p); });
+      }
+    }
+
+    const existentesPorId = new Map([...existentes.values(), ...porIdArchivo.values()].map((p: any) => [String(p.id), p]));
     const nuevos: Record<string, unknown>[] = [];
     const cambios: Record<string, unknown>[] = [];
     for (const f of lote) {
-      const datos = Object.fromEntries(Object.entries(f.datos).filter(([, v]) => v !== undefined && v !== ''));
-      const previo = f.datos.codigo_barras ? existentes.get(String(f.datos.codigo_barras)) : undefined;
+      const id = idLimpio(f.datos.id_codec);
+      const porCodigo = f.datos.codigo_barras ? existentes.get(String(f.datos.codigo_barras)) : undefined;
+      const previo = (id ? porIdArchivo.get(id) : undefined) ?? porCodigo;
+      if (id && !previo) { resultado.omitidos++; resultado.errores.push(`Fila ${f.fila}: ${ID_PERDIDO}`); continue; }
+      if (previo && porCodigo && porCodigo.id !== previo.id && porCodigo.activo !== false) {
+        resultado.omitidos++; resultado.errores.push(`Fila ${f.fila}: el código ${f.datos.codigo_barras} ya lo tiene «${porCodigo.nombre}»`); continue;
+      }
+      if (previo && cambios.some((c) => c.id === previo.id)) {
+        resultado.omitidos++; resultado.errores.push(`Fila ${f.fila}: ese producto ya está en otra fila del archivo`); continue;
+      }
+      const datos = datosParaGuardar(f.datos, (previo as any)?.tipo_producto === 'granel');
       if (previo) {
         if (!opciones.actualizarExistentes) { resultado.omitidos++; continue; }
         // Fila completa (lo que había más lo que trae el archivo) para que el lote tenga las mismas columnas.
@@ -268,7 +503,7 @@ export async function importarProductos(
         nuevos.push({
           cliente_id: clienteId, nombre: '', codigo_barras: null, categoria: null, precio_venta: 0, costo: 0, stock: 0,
           stock_minimo: null, iva: 0, unidad: 'unidad', marca: null, proveedor: null, fecha_vencimiento: null,
-          descripcion: null, talla: null, color: null, activo: true, updated_by: empleadoId,
+          descripcion: null, talla: null, color: null, tipo_producto: null, activo: true, updated_by: empleadoId,
           ...datos,
         });
       }

@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { usePwaAuth } from '../contexts/PwaAuthContext';
 import { soloAgregar } from '../lib/restriccionesEmpleado';
 import {
-  COLUMNAS, descargarPlantilla, importarProductos, leerArchivoProductos,
+  TODAS_LAS_COLUMNAS, descargarPlantilla, descargarPlantillaConProductos, importarProductos, leerArchivoProductos, productosDeLaNube,
   type ArchivoLeido, type ResultadoImportacion,
 } from '../../app/lib/importarProductos';
 
@@ -87,6 +87,20 @@ export default function ImportarProductosPage() {
     }
   };
 
+  const [bajando, setBajando] = useState(false);
+  const bajarMisProductos = async () => {
+    setBajando(true);
+    try {
+      const { productos, tipoNegocio } = await productosDeLaNube(empleado.cliente_id);
+      if (productos.length === 0) { descargarPlantilla(); toast.info('Todavía no tienes productos: te bajamos la plantilla vacía'); }
+      else { descargarPlantillaConProductos(productos, tipoNegocio); toast.success(`${num(productos.length)} productos en el Excel`); }
+    } catch (e) {
+      toast.error('No se pudo descargar', { description: (e as Error).message });
+    } finally {
+      setBajando(false);
+    }
+  };
+
   const reiniciar = () => { setArchivo(null); setLeido(null); setResultado(null); if (entradaRef.current) entradaRef.current.value = ''; };
 
   return (
@@ -107,9 +121,14 @@ export default function ImportarProductosPage() {
           <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0"><FileSpreadsheet className="w-6 h-6" /></div>
           <div className="flex-1">
             <p className="text-white font-bold">1. Descarga la plantilla</p>
-            <p className="text-slate-400 text-sm">Un Excel con las columnas listas, 3 ejemplos y una hoja de instrucciones. Solo Nombre y Precio de venta son obligatorios.</p>
+            <p className="text-slate-400 text-sm">«Mis productos» trae lo que ya tienes cargado para marcar cuáles van por libra o kilo, escribir el peso y corregir precios. La vacía sirve para agregar productos nuevos.</p>
           </div>
-          <button onClick={() => descargarPlantilla()} className={`${boton} bg-emerald-600 hover:bg-emerald-700 text-white`}><Download className="w-4 h-4" /> Descargar plantilla</button>
+          <div className="flex flex-col gap-2 shrink-0">
+            <button onClick={bajarMisProductos} disabled={bajando} className={`${boton} bg-emerald-600 hover:bg-emerald-700 text-white`}>
+              {bajando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Mis productos
+            </button>
+            <button onClick={() => descargarPlantilla()} className={`${boton} bg-slate-800 hover:bg-slate-700 text-white`}><Download className="w-4 h-4" /> Plantilla vacía</button>
+          </div>
         </div>
 
         {/* Paso 2 */}
@@ -148,7 +167,7 @@ export default function ImportarProductosPage() {
               ))}
             </div>
             <p className="text-slate-500 text-xs">
-              Columnas reconocidas: {leido.columnasReconocidas.map((c) => COLUMNAS.find((x) => x.campo === c)?.encabezado).join(', ')}
+              Columnas reconocidas: {leido.columnasReconocidas.map((c) => TODAS_LAS_COLUMNAS.find((x) => x.campo === c)?.encabezado).join(', ')}
               {leido.columnasIgnoradas.length > 0 && ` · Se ignoran: ${leido.columnasIgnoradas.join(', ')}`}
             </p>
 
@@ -156,7 +175,7 @@ export default function ImportarProductosPage() {
               <p className={`${caja} p-3 text-sm text-slate-300`}>Los códigos que ya existen en tu inventario se dejan igual: tu usuario solo agrega productos nuevos.</p>
             ) : (
             <div className={`${caja} p-3 flex flex-col md:flex-row md:items-center gap-3`}>
-              <p className="text-sm text-slate-300 flex-1">Si un código ya existe en tu inventario:</p>
+              <p className="text-sm text-slate-300 flex-1">Si un producto ya existe en tu inventario:</p>
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => setActualizar(true)} className={`${boton} h-10 border ${actualizar ? 'border-amber-500 bg-amber-500/10 text-amber-300' : 'border-slate-700 text-slate-300'}`}>Actualizarlo</button>
                 <button onClick={() => setActualizar(false)} className={`${boton} h-10 border ${!actualizar ? 'border-amber-500 bg-amber-500/10 text-amber-300' : 'border-slate-700 text-slate-300'}`}>Dejarlo igual</button>
@@ -184,7 +203,9 @@ export default function ImportarProductosPage() {
                       <td className="p-3 text-slate-500">{f.fila}</td>
                       <td className="p-3 text-slate-300">{String(f.datos.codigo_barras ?? '')}</td>
                       <td className="p-3 text-white">{String(f.datos.nombre ?? '')}</td>
-                      <td className="p-3 text-right text-slate-200 tabular-nums">{f.datos.precio_venta !== undefined ? `$${num(Number(f.datos.precio_venta))}` : ''}</td>
+                      <td className="p-3 text-right text-slate-200 tabular-nums">{f.datos.precio_venta !== undefined ? `$${num(Number(f.datos.precio_venta))}` : ''}
+                        {(f.datos.se_vende_por === 'Libra' || f.datos.se_vende_por === 'Kilo') && <span className="block text-xs text-emerald-400">por {f.datos.se_vende_por.toLowerCase()}</span>}
+                      </td>
                       <td className="p-3 text-right text-slate-200 tabular-nums">{f.datos.stock !== undefined ? num(Number(f.datos.stock)) : ''}</td>
                       <td className="p-3 text-xs">
                         {f.errores.map((e) => <p key={e} className="text-red-400 flex gap-1"><XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {e}</p>)}

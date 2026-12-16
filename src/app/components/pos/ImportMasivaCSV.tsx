@@ -29,7 +29,9 @@ import { usePlanRestrictions } from '../../hooks/usePlanRestrictions';
 import { TIPOS_NEGOCIO } from '../../../data/tipos-negocio';
 import { descargarPlantillaExcelArtesGraficas } from '../../lib/supabase/artesGraficasService';
 import { PLANTILLAS_PAPELERIA, descargarPlantillaPapeleria } from '../../lib/importers/papeleriaPinateriaTemplates';
-import { leerNumero } from '../../lib/importarProductos';
+import {
+  aplicarPlantillaEnCaja, descargarPlantillaConProductos, leerArchivoProductos, leerNumero, productosDeLaCaja, type FilaImportada,
+} from '../../lib/importarProductos';
 import { idProductoEliminado, syncService } from '../../lib/syncService';
 
 /**
@@ -135,6 +137,17 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
   const [selectedTipoNegocio, setSelectedTipoNegocio] = useState(tipoNegocioGlobal);
   const [showPlantillas, setShowPlantillas] = useState(true);
   const [productosParsed, setProductosParsed] = useState<any[]>([]);
+  // Archivo «Mis productos» (trae el ID de cada uno): actualiza en vez de agregar.
+  const [filasPlantilla, setFilasPlantilla] = useState<FilaImportada[] | null>(null);
+
+  const leerProductosCaja = (): any[] => { try { const l = JSON.parse(localStorage.getItem('pos-productos') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
+  const descargarMisProductos = () => {
+    const lista = productosDeLaCaja(leerProductosCaja());
+    if (lista.length === 0) { toast.info('Todavía no hay productos cargados'); return; }
+    descargarPlantillaConProductos(lista, tipoNegocioGlobal);
+    toast.success(`${lista.length} productos en el Excel`, { description: 'Edítalo y súbelo aquí mismo.' });
+  };
 
   /**
    * PARSEO DE CSV - ROBUSTO Y SIN ERRORES
@@ -406,6 +419,31 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
     setShowPlantillas(false);
 
     try {
+      setFilasPlantilla(null);
+      const plantilla = await leerArchivoProductos(file).catch(() => null);
+      if (plantilla?.columnasReconocidas.some((c) => c === 'id_codec' || c === 'se_vende_por')) {
+        const buenas = plantilla.filas.filter((f) => f.errores.length === 0);
+        // Se prueba sin guardar: así se ve antes cuántos son nuevos y qué filas no sirven.
+        const prueba = aplicarPlantillaEnCaja(leerProductosCaja(), plantilla.filas, tipoNegocioGlobal);
+        setErrors([...plantilla.filas.filter((f) => f.errores.length > 0).map((f) => `Fila ${f.fila}: ${f.errores.join(', ')}`), ...prueba.errores]);
+        if (prueba.nuevos + prueba.actualizados === 0) { toast.error('El archivo no tiene productos para cargar'); return; }
+        if (prueba.nuevos > 0 && prueba.productos.length > planInfo.maxProductos) {
+          toast.error('Límite de plan excedido', { description: `Máximo: ${planInfo.maxProductos} | Quedarían: ${prueba.productos.length}` });
+          return;
+        }
+        const filas = buenas.map((f) => ({
+          codigo: f.datos.codigo_barras || '', nombre: f.datos.nombre, stock: f.datos.stock ?? 'sin cambio', precio: Number(f.datos.precio_venta) || 0,
+          categoria: f.datos.categoria || '', venta: f.datos.se_vende_por,
+        }));
+        setTotalRows(plantilla.filas.length);
+        setValidRows(prueba.nuevos + prueba.actualizados);
+        setPreview(filas.slice(0, 10));
+        setProductosParsed(filas);
+        setFilasPlantilla(plantilla.filas);
+        const porPeso = filas.filter((f) => f.venta === 'Libra' || f.venta === 'Kilo').length;
+        toast.success(`${prueba.actualizados} para actualizar y ${prueba.nuevos} nuevos`, { description: `${porPeso} se venden por peso` });
+        return;
+      }
       console.log('📖 Leyendo archivo...');
       let text: string;
       if (nombreArchivo.endsWith('.csv')) {
@@ -464,6 +502,24 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
   const handleImport = async () => {
     if (productosParsed.length === 0) {
       toast.error('No hay productos para importar');
+      return;
+    }
+
+    if (filasPlantilla) {
+      setUploading(true);
+      try {
+        const r = aplicarPlantillaEnCaja(leerProductosCaja(), filasPlantilla, tipoNegocioGlobal);
+        localStorage.setItem('pos-productos', JSON.stringify(r.productos));
+        toast.success(`${r.actualizados} productos actualizados y ${r.nuevos} nuevos`);
+        setPreview([]); setTotalRows(0); setValidRows(0); setErrors([]); setFileName(''); setProductosParsed([]); setFilasPlantilla(null); setShowPlantillas(true);
+        onImportComplete();
+        onClose();
+        void syncService.sync().catch(() => { /* sin internet: lo sube el siguiente ciclo */ });
+      } catch (error) {
+        toast.error('Error al importar productos', { description: error instanceof Error ? error.message : undefined });
+      } finally {
+        setUploading(false);
+      }
       return;
     }
 
@@ -683,6 +739,17 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
           <div className="p-6 space-y-6">
             {/* Selector de tipo de negocio */}
             {showPlantillas && (
+              <Card className={`p-4 flex flex-wrap items-center gap-3 ${darkMode ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-emerald-50 border-emerald-200'}`}>
+                <div className="flex-1 min-w-[240px]">
+                  <p className={`font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>¿Ya tienes los productos cargados?</p>
+                  <p className={`text-sm ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>Descárgalos en Excel, marca cuáles van por libra o kilo, escribe el peso y sube el mismo archivo.</p>
+                </div>
+                <Button onClick={descargarMisProductos} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl">
+                  <Download className="w-5 h-5 mr-2" /> Descargar mis productos
+                </Button>
+              </Card>
+            )}
+            {showPlantillas && (
               <Card className={`p-6 ${darkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-blue-50 border-blue-200'}`}>
                 <div className="flex items-start gap-3 mb-4">
                   <Info className="w-5 h-5 text-blue-500 mt-0.5" />
@@ -852,6 +919,7 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
                           <td className="px-4 py-2 text-right">{producto.stock}</td>
                           <td className="px-4 py-2 text-right font-semibold text-emerald-500">
                             ${producto.precio.toLocaleString('es-CO')}
+                            {(producto.venta === 'Libra' || producto.venta === 'Kilo') && <span className="block text-xs font-normal">por {producto.venta.toLowerCase()}</span>}
                           </td>
                           <td className="px-4 py-2">
                             <span className="px-2 py-1 bg-blue-500/20 text-blue-500 rounded-full text-xs">

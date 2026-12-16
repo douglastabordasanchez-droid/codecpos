@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import * as XLSX from 'xlsx';
 
 vi.mock('./supabase/config', () => ({ getSupabaseClient: () => null }));
-const { COLUMNAS, leerArchivoProductos, leerNumero } = await import('./importarProductos');
+const m = await import('./importarProductos');
+const { COLUMNAS, leerArchivoProductos, leerNumero } = m;
 
 function excel(filas: unknown[][], hoja = 'Productos'): File {
   const libro = XLSX.utils.book_new();
@@ -52,5 +53,57 @@ describe('importar productos', () => {
 
   it('avisa claro si falta la columna de precio', async () => {
     await expect(leerArchivoProductos(excel([['Código', 'Nombre'], ['1', 'Algo']]))).rejects.toThrow(/Precio de venta/);
+  });
+});
+
+describe('plantilla con los productos cargados y venta por peso', () => {
+  const caja = [
+    { id: 'remote-11111111-1111-4111-8111-111111111111', supabaseId: '11111111-1111-4111-8111-111111111111', codigo: '', nombre: 'Queso COSTEÑO', categoria: 'Quesos', precio: 12000, costo: 9000, stock: 0, unidad: 'unidad' },
+    { id: 'LP2026-5', codigo: '', nombre: 'Arroz', categoria: 'Víveres', precio: 3500, costo: 2500, stock: 7, aplicaIVA: true },
+    { id: 'LP2026-6', codigo: 'G1', nombre: 'Pernil', categoria: 'Pollo', precio: 10000, costo: 6000, stock: 4, pesable: true, tipoProducto: 'granel', unidad: 'libra' },
+  ];
+  const armar = async (cambiar: (f: (string | number)[][]) => void) => {
+    const filas = m.filasPlantillaInventario(m.productosDeLaCaja(caja), 'salsamentaria');
+    cambiar(filas);
+    return m.leerArchivoProductos(excel(filas));
+  };
+  const fila = (f: (string | number)[][], nombre: string) => f.find((x) => x[2] === nombre)!;
+
+  it('descargar y volver a subir sin tocar nada no cambia precios ni stock ni repite productos', async () => {
+    const r = await armar((f) => { fila(f, 'Queso COSTEÑO')[4] = 'Unidad'; });
+    expect(r.filas.flatMap((f) => f.errores)).toEqual([]);
+    const a = m.aplicarPlantillaEnCaja(caja, r.filas);
+    expect(a).toMatchObject({ nuevos: 0, actualizados: 3, errores: [] });
+    a.productos.forEach((p, i) => expect(p).toMatchObject(caja[i]));
+  });
+
+  it('por libra: muestra el precio de la libra y guarda el del kilo; el peso también', async () => {
+    const r = await armar((f) => {
+      expect(fila(f, 'Pernil').slice(4, 7)).toEqual(['Libra', 5000, 3000]);
+      expect(fila(f, 'Pernil')[9]).toBe(8);
+      expect(fila(f, 'Queso COSTEÑO')[4]).toBe('Kilo');
+      fila(f, 'Queso COSTEÑO')[4] = 'lb'; fila(f, 'Queso COSTEÑO')[7] = 15;
+    });
+    const p = m.aplicarPlantillaEnCaja(caja, r.filas).productos[0];
+    expect(p).toMatchObject({ precio: 24000, costo: 18000, stock: 7.5, pesable: true, tipoProducto: 'granel', unidad: 'libra' });
+  });
+
+  it('un ID que ya no existe no crea un repetido y un valor raro se avisa', async () => {
+    const r = await armar((f) => { fila(f, 'Arroz')[0] = 'otro'; fila(f, 'Pernil')[4] = 'bulto'; });
+    expect(r.filas.find((f) => f.datos.nombre === 'Pernil')!.errores[0]).toMatch(/Unidad, Libra o Kilo/);
+    const a = m.aplicarPlantillaEnCaja(caja, r.filas);
+    expect(a).toMatchObject({ nuevos: 0, actualizados: 1 });
+    expect(a.errores[0]).toMatch(/ya no existe/);
+  });
+
+  it('sugiere por el nombre sin confundir los paquetes ya pesados', () => {
+    const s = (n: string, c: string) => m.sugerirVentaPorPeso(n, c);
+    expect(s('Pechuga Fresca', 'Pollo').venta).toBe('Kilo');
+    expect(s('Queso CUAJADA. Plato (0,240g)(Andrea)', 'Quesos').venta).toBe('Kilo');
+    expect(s('Jamon AHUMADO TAJADO x Kilo', 'Refrigerados y cárnicos').venta).toBe('Kilo');
+    expect(s('Queso PERA FONQUILAC 480g', 'Quesos')).toEqual({ venta: 'Unidad', confirmar: false });
+    expect(s('Queso MOZARELLA COLANTA Tajado1 Kg', 'Quesos').venta).toBe('Unidad');
+    expect(s('Papa Libra', 'Congelados')).toEqual({ venta: 'Unidad', confirmar: true });
+    expect(s('Arroz DIANA Kilo Paca x 15', 'Víveres')).toEqual({ venta: 'Unidad', confirmar: false });
   });
 });

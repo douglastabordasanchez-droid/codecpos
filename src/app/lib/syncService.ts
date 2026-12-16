@@ -1561,6 +1561,8 @@ class SyncService {
       venta_por_unidad: p.ventaPorUnidad !== false,
       lote: p.lote || null,
       tipo_producto: p.tipoProducto || null,
+      // Cómo escribe el precio el negocio (por libra o por kilo). Solo al actualizar: el lote de nuevos lleva columnas iguales.
+      ...(idNube && p.tipoProducto === 'granel' && (p.unidad === 'libra' || p.unidad === 'kilo') ? { unidad: p.unidad } : {}),
       es_bulto: !!p.esBulto,
       peso_bulto_kg: p.pesoBultoKg ?? null,
       precio_por_kilo: p.precioPorKilo ?? null,
@@ -1620,6 +1622,8 @@ class SyncService {
         p.marca, p.esDulceria, p.permitirFraccion, p.componentesCombo, p.unidadesPorBolsa,
         p.ventaPorUnidad, p.lote, p.fotosUrls,
         p.tipoProducto, p.esBulto, p.pesoBultoKg, p.precioPorKilo, p.rendimientoRaciones, p.especie, p.requiereReceta,
+        // Al final y solo si aplica: no cambia la firma de los demás productos.
+        ...(p.tipoProducto === 'granel' && p.unidad === 'libra' ? ['libra'] : []),
       ]);
 
     const hashesPrevios: Record<string, string> = (await dbManager.getConfig('productosPushHash')) || {};

@@ -20,6 +20,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Card, CardContent } from '../ui/card';
 import { usePOS } from '../../contexts/POSContext';
+import { useBusinessContext } from '../../contexts/BusinessContext';
 import { toast } from 'sonner';
 import { electronStore, IngredienteInventarioItem } from '../../lib/electronStore';
 import { getCached } from '../../lib/cachedLocalStorage';
@@ -64,6 +65,7 @@ interface CategoriaGlobal {
 
 export default function ProductosPage() {
   const { darkMode, triggerRefresh } = usePOS();
+  const { tipoNegocio: tipoNegocioActual } = useBusinessContext();
   const { tiendaActual, tiendas, cambiarTienda } = useMultitienda();
   const { usuarioActual } = useAuth();
 
@@ -356,6 +358,15 @@ export default function ProductosPage() {
     return true;
   };
 
+  // El Excel para marcar qué va por libra o kilo, escribir el peso y volver a subirlo en Importar.
+  const bajarMisProductosExcel = async () => {
+    if (!validarExportacion()) return;
+    const { descargarPlantillaConProductos, productosDeLaCaja } = await import('../../lib/importarProductos');
+    const lista = productosDeLaCaja(getCached<any[]>('pos-productos', []));
+    descargarPlantillaConProductos(lista, tipoNegocioActual);
+    toast.success(`${lista.length} productos en el Excel`, { description: 'Edítalo y súbelo en Importar.' });
+  };
+
   const descargarCSV = () => {
     if (!validarExportacion()) return;
     try {
@@ -589,7 +600,8 @@ export default function ProductosPage() {
                 <div className={`absolute right-0 top-12 z-30 min-w-[180px] overflow-hidden rounded-xl border shadow-xl ${darkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white'}`}>
                   <button type="button" onClick={descargarCSV} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><Download className="w-4 h-4" />Descargar CSV</button>
                   <button type="button" onClick={descargarExcel} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Descargar Excel</button>
-                  <button type="button" onClick={() => { setShowExportMenu(false); void import('../../lib/importarProductos').then(({ descargarPlantilla }) => descargarPlantilla()); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition border-t ${darkMode ? 'border-slate-700 hover:bg-slate-700' : 'border-slate-100 hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Plantilla de productos (Excel)</button>
+                  <button type="button" onClick={() => { setShowExportMenu(false); void import('../../lib/importarProductos').then(({ descargarPlantilla }) => descargarPlantilla()); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition ${darkMode ? 'hover:bg-slate-700' : 'hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Plantilla vacía (Excel)</button>
+                  <button type="button" onClick={() => { setShowExportMenu(false); void bajarMisProductosExcel(); }} className={`flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold transition border-t ${darkMode ? 'border-slate-700 hover:bg-slate-700' : 'border-slate-100 hover:bg-slate-50'}`}><FileSpreadsheet className="w-4 h-4" />Mis productos para editar (Excel)</button>
                 </div>
               )}
             </div>
