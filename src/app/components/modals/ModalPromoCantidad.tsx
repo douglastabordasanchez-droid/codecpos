@@ -33,7 +33,7 @@ export function ModalPromoCantidad({ promo, onCerrar, onGuardada }: {
 
   useEffect(() => {
     dbManager.getAllProductos().then((l: any[]) => setProductos((l || []).map((p) => ({
-      id: String(p.id), nombre: String(p.nombre || ''), precio: Number(p.precio) || 0, pesable: !!p.pesable, categoria: p.categoria, codigo: p.codigo,
+      id: String(p.id), nombre: String(p.nombre || ''), precio: Number(p.precio) || 0, pesable: !!p.pesable || p.tipoProducto === 'granel', categoria: p.categoria, codigo: p.codigo,
     })))).catch(() => setProductos([]));
   }, []);
 

@@ -90,10 +90,29 @@ describe('simulación de básculas', () => {
     expect(b.estadoBascula()).toMatchObject({ conectada: true, pesoKg: 2 });
     expect(b.obtenerConfigBascula().nombre).toBe('Báscula en COM3');
     await b.desconectarBascula(false);
-    // Una sola búsqueda por sesión
+    // Si main.js no encuentra un puerto nuevo (responde null), no se conecta a nada.
     b.guardarConfigBascula({ puerto: undefined });
-    await b.reconectarBascula();
-    expect(autodetectar).toHaveBeenCalledTimes(1);
+    autodetectar.mockResolvedValue(null as any);
+    expect(await b.reconectarBascula()).toBe(false);
+    expect(b.estadoBascula()).toMatchObject({ conectada: false, conectando: false });
+  }, 30000);
+
+  it('enchufada con el programa ya abierto: se conecta sola y deja de vigilar al cerrar', async () => {
+    const b = await cargar();
+    b.guardarConfigBascula({ baudRate: 9600, dataBits: 8, parity: 'none', comando: '', puerto: {} });
+    const p = puertoFalso({ baudRate: 9600, dataBits: 8, parity: 'none', comando: null, trama: 'ST,GS,+0000.500kg' });
+    let puertos: any[] = [];
+    Object.defineProperty(globalThis, 'navigator', { value: { serial: { getPorts: async () => puertos } }, configurable: true });
+    const dejar = b.vigilarBascula(100);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(b.estadoBascula().conectada).toBe(false);
+    puertos = [p]; // la enchufan
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(b.estadoBascula()).toMatchObject({ conectada: true, pesoKg: 0.5 });
+    dejar();
+    await b.desconectarBascula(false);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(b.estadoBascula().conectada).toBe(false);
   }, 30000);
 
   it('XK3190: manda "=05.2100" pegado y sin salto de línea; se detecta y pesa 12,5 kg', async () => {

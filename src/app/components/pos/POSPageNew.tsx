@@ -111,6 +111,7 @@ import { ModalPesaje } from '../../../pwa/components/ModalPesaje';
 import { formatoPeso } from '../../../pwa/lib/basculaWeb';
 import { usePesoVisible } from '../../../pwa/hooks/useBasculaWeb';
 import { PesoRapido } from '../../../pwa/components/PesoRapido';
+import { tomarPesosPendientes } from '../../lib/pesoPendiente';
 
 /** Peso en la barra de la caja: solo este pedacito se redibuja con cada lectura de la báscula. */
 function PesoEnVivo() {
@@ -1744,6 +1745,16 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
     })),
     [productos]
   );
+
+  // Lo pesado desde otra pantalla (PesoRapidoGlobal) entra al carrito al llegar a la caja.
+  useEffect(() => {
+    if (loading || productos.length === 0) return;
+    for (const { id, kg } of tomarPesosPendientes()) {
+      const producto = productos.find((p) => p.id === id);
+      if (producto) agregarProductoPesable(kg, producto);
+      else toast.error('El producto pesado no está en esta sede');
+    }
+  }, [loading, productos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Guardar nuevo producto desde el modal de auto-completado
   const handleGuardarProductoNuevo = (nuevoProducto: any) => {

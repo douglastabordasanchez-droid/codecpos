@@ -480,8 +480,21 @@ export function reconectarBascula(): Promise<boolean> {
   return reconexionEnCurso;
 }
 
-/** Electron busca la báscula solo una vez por sesión (tarda unos segundos por puerto). */
-let autodeteccionHecha = false;
+/**
+ * Deja la báscula vigilada: si la conectan (o la vuelven a enchufar) con el
+ * programa ya abierto, se abre sola. Devuelve la función que deja de vigilar.
+ */
+export function vigilarBascula(cadaMs = 10000): () => void {
+  if (!soporteBascula()) return () => {};
+  const intentar = () => { if (!estado.conectada && !estado.conectando) reconectarBascula().catch(() => {}); };
+  const serial = (navigator as any).serial;
+  // Windows tarda un momento en dejar abrir el puerto recién enchufado.
+  const alEnchufar = () => { setTimeout(intentar, 1200); };
+  serial.addEventListener?.('connect', alEnchufar);
+  const reloj = setInterval(intentar, cadaMs);
+  intentar();
+  return () => { clearInterval(reloj); serial.removeEventListener?.('connect', alEnchufar); };
+}
 
 async function reconectarBascula_(): Promise<boolean> {
   if (!soporteBascula() || estado.conectada || estado.conectando) return estado.conectada;
@@ -491,11 +504,12 @@ async function reconectarBascula_(): Promise<boolean> {
     // bascula:autodetectar). En el navegador no se puede: Chrome exige que
     // la persona elija el puerto una vez con el botón Conectar báscula.
     const autodetectar = (window as any).electron?.scale?.autodetectar;
-    if (!autodetectar || autodeteccionHecha) return false;
-    autodeteccionHecha = true;
-    publicar({ conectando: true, error: null });
+    if (!autodetectar) return false;
+    // main.js solo vuelve a revisar cuando aparece un puerto nuevo (báscula
+    // recién enchufada); con los mismos puertos responde null de inmediato.
     const r = await autodetectar().catch(() => null);
-    publicar({ conectando: false });
+    // Mientras buscaba, la persona pudo conectarla con el botón.
+    if (estado.conectada || estado.conectando) return estado.conectada;
     if (!r) return false;
     cfg = guardarConfigBascula({
       baudRate: r.baudRate, dataBits: r.dataBits, parity: r.parity, stopBits: r.stopBits, comando: r.comando,

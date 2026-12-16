@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Scale, Search, X, ShoppingCart, Tag } from 'lucide-react';
 import { useBasculaWeb } from '../hooks/useBasculaWeb';
 import { formatoPeso, obtenerConfigBascula, EVENTO_CONFIG_BASCULA } from '../lib/basculaWeb';
-import { faltaParaPromo, textoPromo, type PromoCantidadAplicada } from '../../app/lib/promoPrecioCantidad';
+import { faltaParaPromo, textoPromo, type PromoCantidadAplicada, promoParaProducto, KILOS_POR_LIBRA } from '../../app/lib/promoPrecioCantidad';
 import { totalConPromo } from './AvisoPromoPeso';
 
 export interface ProductoPesoRapido {
@@ -30,13 +30,20 @@ export interface ProductoPesoRapido {
 const PESO_MINIMO_KG = 0.005;
 const VACIA_KG = 0.002;
 
+// Se "arma" cuando la báscula queda vacía; se desarma al abrir la ventana. Es
+// una sola para todas las pantallas: si se eligió en Inventario y se abre la
+// caja con el producto todavía encima, no vuelve a preguntar por el mismo peso.
+let armada = true;
+
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const money = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 
-export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
+export function PesoRapido({ productos, bloqueado, bloqueadoAhora, onAgregar, claro = false }: {
   productos: ProductoPesoRapido[];
   /** Otra ventana abierta (cobro, pesaje, factura…): no estorbar. */
   bloqueado: boolean;
+  /** Se pregunta justo antes de abrir, para pantallas donde no se sabe qué ventanas hay. */
+  bloqueadoAhora?: () => boolean;
   onAgregar: (id: string, pesoKg: number) => void;
   claro?: boolean;
 }) {
@@ -51,21 +58,19 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
   const [abierta, setAbierta] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [elegido, setElegido] = useState(0);
-  // Se "arma" cuando la báscula queda vacía; se desarma al abrir la ventana.
-  const armada = useRef(true);
   const campo = useRef<HTMLInputElement>(null);
 
-  const funciona = activa && bascula.conectada && productos.length > 0;
+  const funciona = activa && bascula.conectada;
 
   useEffect(() => {
     if (!funciona) { setAbierta(false); return; }
     if (bascula.pesoKg < VACIA_KG) {
-      armada.current = true;
+      armada = true;
       if (abierta) setAbierta(false); // quitaron el producto sin agregarlo
       return;
     }
-    if (!abierta && !bloqueado && armada.current && bascula.estable && bascula.pesoKg >= PESO_MINIMO_KG) {
-      armada.current = false;
+    if (!abierta && !bloqueado && armada && bascula.estable && bascula.pesoKg >= PESO_MINIMO_KG && !bloqueadoAhora?.()) {
+      armada = false;
       setBusqueda('');
       setElegido(0);
       setAbierta(true);
@@ -96,6 +101,8 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
     setAbierta(false);
   };
   const conPromo = productos.filter((p) => p.promo);
+  /** La promo que ya aplica con este peso (la misma cuenta que hace la caja), o null. */
+  const aplicada = (p: ProductoPesoRapido) => (p.promo ? promoParaProducto(p.id, peso, p.precioKg) : null);
 
   const t = claro
     ? { hoja: 'bg-white border border-gray-200', texto: 'text-gray-900', suave: 'text-gray-500', campo: 'bg-white border-gray-300 text-gray-900', fila: 'hover:bg-gray-50', activa: 'bg-emerald-50 border-emerald-300', borde: 'border-gray-100' }
@@ -110,6 +117,7 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
             <div>
               <p className={`text-xs ${t.suave}`}>{bascula.estable ? 'Peso en la báscula' : 'Pesando…'}</p>
               <p className={`text-4xl font-black tabular-nums ${bascula.estable ? 'text-emerald-500' : 'text-amber-500'}`}>{formatoPeso(peso)}</p>
+              <p className={`text-sm font-semibold tabular-nums ${t.suave}`}>{(peso / KILOS_POR_LIBRA).toLocaleString('es-CO', { maximumFractionDigits: 3 })} libras</p>
             </div>
           </div>
           <button onClick={() => setAbierta(false)} className={t.suave} aria-label="Cerrar"><X className="w-5 h-5" /></button>
@@ -132,35 +140,17 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
           />
         </div>
 
-        {conPromo.length > 0 && !busqueda.trim() && (
-          <div className="mb-3">
-            <p className={`text-xs font-bold uppercase tracking-wide mb-1.5 flex items-center gap-1 ${claro ? 'text-amber-700' : 'text-amber-300'}`}>
-              <Tag className="w-3.5 h-3.5" /> Promociones de hoy (toca para agregar con este peso)
+        <div className="max-h-[42vh] overflow-y-auto space-y-1.5">
+          {resultados.length === 0 && (
+            <p className={`text-sm text-center py-6 ${t.suave}`}>
+              {productos.length === 0
+                ? 'Todavía no hay productos que se vendan por peso. En Productos, edita el producto y enciende «Se vende por peso».'
+                : `No hay productos por peso con "${busqueda}".`}
             </p>
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {conPromo.map((p) => {
-                const aplica = peso + 0.0005 >= p.promo!.cantidad;
-                return (
-                  <button key={p.id} type="button" onClick={() => agregar(p)} disabled={excede(p)}
-                    className={`shrink-0 text-left rounded-2xl border-2 px-3 py-2 disabled:opacity-50 ${aplica
-                      ? (claro ? 'border-emerald-400 bg-emerald-50' : 'border-emerald-500/60 bg-emerald-500/10')
-                      : (claro ? 'border-amber-300 bg-amber-50' : 'border-amber-500/50 bg-amber-500/10')}`}>
-                    <span className={`block text-sm font-bold ${t.texto}`}>{p.nombre}</span>
-                    <span className={`block text-xs font-semibold ${claro ? 'text-amber-700' : 'text-amber-300'}`}>{textoPromo(p.promo!)}</span>
-                    <span className={`block text-xs ${aplica ? 'text-emerald-600 font-bold' : t.suave}`}>
-                      {aplica ? `Ya aplica: ${money(totalConPromo(peso, p.precioKg, p.promo))}` : `Faltan ${faltaParaPromo(p.promo!, peso)}`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="max-h-[50vh] overflow-y-auto space-y-1.5">
-          {resultados.length === 0 && <p className={`text-sm text-center py-6 ${t.suave}`}>No hay productos a granel con "{busqueda}".</p>}
+          )}
           {resultados.map((p, i) => {
             const sinStock = excede(p);
+            const ya = aplicada(p);
             return (
               <button key={p.id} type="button" disabled={sinStock} onClick={() => agregar(p)} onMouseEnter={() => setElegido(i)}
                 className={`w-full flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition disabled:opacity-50 ${i === elegido ? t.activa : `${t.borde} ${t.fila}`}`}>
@@ -168,27 +158,52 @@ export function PesoRapido({ productos, bloqueado, onAgregar, claro = false }: {
                 <span className="min-w-0 flex-1">
                   <span className={`block font-semibold text-sm truncate ${t.texto}`}>{p.nombre}</span>
                   <span className={`block text-xs ${sinStock ? 'text-red-500' : t.suave}`}>
-                    {sinStock ? `Solo quedan ${formatoPeso(p.stockKg || 0)}` : `${money(p.precioKg)} / kg`}
+                    {sinStock ? `Solo quedan ${formatoPeso(p.stockKg || 0)}` : `${money(p.precioKg * KILOS_POR_LIBRA)} la libra · ${money(p.precioKg)} el kilo`}
                   </span>
                   {p.promo && !sinStock && (
-                    <span className={`block text-xs font-bold ${peso + 0.0005 >= p.promo.cantidad ? 'text-emerald-600' : (claro ? 'text-amber-700' : 'text-amber-300')}`}>
-                      Promo {textoPromo(p.promo)} · {peso + 0.0005 >= p.promo.cantidad
-                        ? `ahorra ${money(Math.round(peso * p.precioKg) - totalConPromo(peso, p.precioKg, p.promo))}`
+                    <span className={`block text-xs font-bold ${ya ? 'text-emerald-600' : (claro ? 'text-amber-700' : 'text-amber-300')}`}>
+                      Promo {textoPromo(ya || p.promo)} · {ya
+                        ? `ahorra ${money(Math.round(peso * p.precioKg) - totalConPromo(peso, p.precioKg, ya))}`
                         : `faltan ${faltaParaPromo(p.promo, peso)}`}
                     </span>
                   )}
                 </span>
                 <span className="shrink-0 text-right">
-                  {p.promo && peso + 0.0005 >= p.promo.cantidad && (
+                  {ya && (
                     <span className={`block text-xs line-through ${t.suave}`}>{money(peso * p.precioKg)}</span>
                   )}
-                  <span className={`block text-lg font-black tabular-nums ${t.texto}`}>{money(totalConPromo(peso, p.precioKg, p.promo))}</span>
+                  <span className={`block text-lg font-black tabular-nums ${t.texto}`}>{money(totalConPromo(peso, p.precioKg, ya))}</span>
                 </span>
                 {i === elegido && !sinStock && <ShoppingCart className="w-4 h-4 text-emerald-500 shrink-0" />}
               </button>
             );
           })}
         </div>
+        {conPromo.length > 0 && !busqueda.trim() && (
+          <div className="mt-3">
+            <p className={`text-xs font-bold uppercase tracking-wide mb-1.5 flex items-center gap-1 ${claro ? 'text-amber-700' : 'text-amber-300'}`}>
+              <Tag className="w-3.5 h-3.5" /> Promociones de hoy (toca para agregar con este peso)
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {conPromo.map((p) => {
+                const ya = aplicada(p);
+                const aplica = !!ya;
+                return (
+                  <button key={p.id} type="button" onClick={() => agregar(p)} disabled={excede(p)}
+                    className={`shrink-0 text-left rounded-2xl border-2 px-3 py-2 disabled:opacity-50 ${aplica
+                      ? (claro ? 'border-emerald-400 bg-emerald-50' : 'border-emerald-500/60 bg-emerald-500/10')
+                      : (claro ? 'border-amber-300 bg-amber-50' : 'border-amber-500/50 bg-amber-500/10')}`}>
+                    <span className={`block text-sm font-bold ${t.texto}`}>{p.nombre}</span>
+                    <span className={`block text-xs font-semibold ${claro ? 'text-amber-700' : 'text-amber-300'}`}>{textoPromo(ya || p.promo!)}</span>
+                    <span className={`block text-xs ${aplica ? 'text-emerald-600 font-bold' : t.suave}`}>
+                      {aplica ? `Ya aplica: ${money(totalConPromo(peso, p.precioKg, ya))}` : `Faltan ${faltaParaPromo(p.promo!, peso)}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <p className={`text-xs text-center mt-3 ${t.suave}`}>Enter agrega el marcado · Esc cierra · Se desactiva en Dispositivos → Báscula</p>
       </div>
     </div>

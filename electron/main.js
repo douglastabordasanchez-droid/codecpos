@@ -1347,6 +1347,9 @@ function sondearPuertoMain(ruta, serie) {
 }
 
 let busquedaBascula = null;
+// Puertos ya revisados sin encontrar báscula: no se les vuelve a mandar nada
+// hasta que se desenchufen y vuelvan a aparecer.
+let puertosRevisados = new Set();
 async function autodetectarBascula() {
   if (basculaGuardada) return null;
   let puertos = [];
@@ -1357,8 +1360,14 @@ async function autodetectarBascula() {
     if (/^PCI\\VEN_(8086|1022)/.test(id)) return false;        // puerto de administración de Intel/AMD
     return true;
   });
-  console.log('[Báscula] Búsqueda automática en:', candidatos.map((p) => p.path).join(', ') || 'ningún puerto');
-  for (const p of candidatos) {
+  const claveDe = (p) => `${p.path}|${p.pnpId || ''}`;
+  const presentes = new Set(candidatos.map(claveDe));
+  puertosRevisados = new Set([...puertosRevisados].filter((k) => presentes.has(k)));
+  const nuevos = candidatos.filter((p) => !puertosRevisados.has(claveDe(p)));
+  if (nuevos.length === 0) return null;
+  console.log('[Báscula] Búsqueda automática en:', nuevos.map((p) => p.path).join(', ') || 'ningún puerto');
+  for (const p of nuevos) {
+    puertosRevisados.add(claveDe(p));
     let bytesTotales = 0;
     for (let i = 0; i < SERIES_AUTO.length; i++) {
       const r = await sondearPuertoMain(p.path, SERIES_AUTO[i]);

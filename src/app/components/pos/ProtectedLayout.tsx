@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../../contexts/AuthContext';
 import POSLayoutSidebar from './POSLayoutSidebar';
+import { PesoRapidoGlobal } from './PesoRapidoGlobal';
 import { CodecVerifyListener } from '../codecVerify/CodecVerifyListener';
 import { AutoUpdateListener } from './AutoUpdateListener';
 import { useRegistrarInstalacion } from '../../hooks/useRegistrarInstalacion';
@@ -129,6 +130,7 @@ export default function ProtectedLayout() {
       <POSLayoutSidebar />
       <CodecVerifyListener />
       <AutoUpdateListener />
+      <PesoRapidoGlobal />
       <AvisoRetencionDatos />
     </LanProvider>
   );

@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { TIPOS_NEGOCIO, categoriasParaProducto, obtenerAtributosPorTipo, obtenerSugerenciaIVA } from '../../../data/tipos-negocio';
 import { useBusinessContext } from '../../contexts/BusinessContext';
 import { CampoCategoria } from './CampoCategoria';
+import { KILOS_POR_LIBRA } from '../../lib/promoPrecioCantidad';
 import { getTiendaActivaId, listarTiendas, getStockEnTienda, setStockEnTienda } from '../../lib/multitiendaService';
 import { ajustarStockSedeEnNube, multitiendaEnNube } from '../../lib/syncService';
 
@@ -24,6 +25,7 @@ interface Producto {
   fechaVencimiento?: string;
   descripcion?: string;
   pesable?: boolean;
+  tipoProducto?: string;
   tipoNegocio?: string;
   aplicaIVA?: boolean;
   atributosEspecificos?: Record<string, string>;
@@ -55,6 +57,7 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
   }, [product, tipoNegocioGlobal]);
 
   if (!isOpen || !formData) return null;
+  const porPeso = !!formData.pesable || formData.tipoProducto === 'granel';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -260,7 +263,8 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                 <Input
                   type="number"
                   value={formData.stock}
-                  onChange={(e) => handleChange('stock', parseInt(e.target.value) || 0)}
+                  onChange={(e) => handleChange('stock', (porPeso ? parseFloat(e.target.value) : parseInt(e.target.value)) || 0)}
+                  step={porPeso ? 'any' : 1}
                   placeholder="100"
                   required
                   min="0"
@@ -315,7 +319,7 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                 <label className={`block mb-2 font-semibold text-sm ${
                   darkMode ? 'text-gray-300' : 'text-gray-700'
                 }`}>
-                  Precio de Venta (COP) *
+                  {porPeso ? 'Precio por kilo (COP) *' : 'Precio de Venta (COP) *'}
                 </label>
                 <Input
                   type="number"
@@ -329,6 +333,22 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                   }`}
                 />
               </div>
+
+              {porPeso && (
+                <div className="col-span-2">
+                  <label className={`block mb-2 font-semibold text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    Precio por libra de 500 g (COP) <span className="font-normal opacity-70">(escribe cualquiera de los dos y el otro se calcula)</span>
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={(Number(formData.precio) || 0) * KILOS_POR_LIBRA}
+                    onChange={(e) => handleChange('precio', (parseFloat(e.target.value) || 0) / KILOS_POR_LIBRA)}
+                    className={`rounded-xl ${darkMode ? 'bg-slate-800 border-slate-600 text-white' : 'bg-white'}`}
+                  />
+                </div>
+              )}
 
               {/* Fecha de Vencimiento */}
               {atributos.includes('fechaVencimiento') && (
@@ -348,6 +368,25 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                   />
                 </div>
               )}
+
+              {/* Por peso: la nube lo guarda como producto a granel (tipoProducto). */}
+              <div className="col-span-2">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={porPeso}
+                    onChange={(e) => {
+                      handleChange('pesable', e.target.checked);
+                      handleChange('tipoProducto', e.target.checked ? 'granel' : 'fisico');
+                    }}
+                    className="w-5 h-5 rounded"
+                  />
+                  <span className={`font-semibold text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    Se vende por peso (báscula)
+                    <span className="block font-normal opacity-70">Al ponerlo en la báscula la caja calcula el valor. El stock va en kilos.</span>
+                  </span>
+                </label>
+              </div>
 
               {/* Checkbox IVA */}
               <div className="col-span-2">
