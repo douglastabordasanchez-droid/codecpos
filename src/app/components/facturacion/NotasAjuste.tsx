@@ -43,6 +43,7 @@ export function etiquetaTipoNota(tipo: TipoNotaAjuste) {
 
 function conceptoNota(tipo: TipoNotaAjuste, codigo?: string) {
   const lista: ReadonlyArray<{ codigo: string; label: string }> = tipo === 'credito' ? CONCEPTOS_NOTA_CREDITO : CONCEPTOS_NOTA_DEBITO;
+  if (tipo === 'credito' && codigo === '5') return 'Otros'; // «Otros» en la nota de un tiquete POS
   return lista.find((c) => c.codigo === codigo)?.label || (codigo ? `Concepto ${codigo}` : 'Sin concepto');
 }
 

@@ -1,3 +1,4 @@
+import { aumentosDeStock, registrarEntradas } from '../../lib/entradasInventario';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Save, Package } from 'lucide-react';
@@ -99,14 +100,17 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
             localStorage.setItem('pos-productos', JSON.stringify(productos));
             if (Math.abs(nuevoSede - anteriorSede) > 0.0001) {
               setStockEnTienda(formData.id, sede, nuevoSede);
+              registrarEntradas(aumentosDeStock([{ id: formData.id, stock: anteriorSede }], [{ ...formData, stock: nuevoSede }]), { origen: 'edicion', tiendaId: sede });
               const enNube = await ajustarStockSedeEnNube(formData.id, sede, nuevoSede - anteriorSede);
               if (multitiendaEnNube() && !enNube) {
                 toast.warning('El stock quedó solo en este computador', { description: 'No se pudo subir a la nube; revisa el internet y vuelve a guardarlo.' });
               }
             }
           } else {
+            const anterior = productos[index];
             productos[index] = { ...datos, codigo: codigoNuevo };
             localStorage.setItem('pos-productos', JSON.stringify(productos));
+            registrarEntradas(aumentosDeStock([anterior], [productos[index]]), { origen: 'edicion' });
           }
         }
       }

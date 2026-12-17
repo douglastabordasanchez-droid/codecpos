@@ -270,6 +270,15 @@ export const CONCEPTOS_NOTA_CREDITO = [
   { codigo: '90', label: 'Otros' },
 ] as const;
 
+/** Conceptos de la nota de ajuste de un tiquete POS (anexo del documento equivalente, 16.6): «Otros» es 5, no 90. */
+export const CONCEPTOS_NOTA_TIQUETE_POS = [
+  { codigo: '1', label: 'Devolución parcial de los bienes / no aceptación parcial del servicio' },
+  { codigo: '2', label: 'Anulación del tiquete POS electrónico' },
+  { codigo: '3', label: 'Rebaja o descuento parcial o total' },
+  { codigo: '4', label: 'Ajuste de precio' },
+  { codigo: '5', label: 'Otros' },
+] as const;
+
 export const CONCEPTOS_NOTA_DEBITO = [
   { codigo: '1', label: 'Intereses' },
   { codigo: '2', label: 'Gastos por cobrar' },

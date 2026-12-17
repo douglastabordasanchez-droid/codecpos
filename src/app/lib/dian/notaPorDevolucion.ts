@@ -24,7 +24,6 @@ export interface ItemDevuelto {
 
 export type ResultadoNotaPorDevolucion =
   | { estado: 'sin_factura' }
-  | { estado: 'tiquete_pos' }
   | { estado: 'factura_no_aprobada' }
   /** La factura ya tiene notas crédito aprobadas por todo su valor. */
   | { estado: 'ya_anulada'; notas: string[] }
@@ -72,7 +71,6 @@ export async function emitirNotaCreditoPorDevolucion(datos: {
       if (factura) break;
     }
     if (!factura?.id) return { estado: 'sin_factura' };
-    if (factura.tipoDocumento === 'documento_equivalente') return { estado: 'tiquete_pos' };
     if (factura.estado !== 'accepted') return { estado: 'factura_no_aprobada' };
     // Una factura ya anulada con nota crédito no admite otra: la DIAN la
     // recibiría y el negocio quedaría con un crédito doble.

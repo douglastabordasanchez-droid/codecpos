@@ -79,7 +79,7 @@ export default function ImportarProductosPage() {
     if (!leido || resumen.listas === 0) return;
     setProgreso({ hechas: 0, total: resumen.listas });
     try {
-      const r = await importarProductos(empleado.cliente_id, empleado.id, leido.filas, { actualizarExistentes: actualizar && !soloAgregar(empleado) },
+      const r = await importarProductos(empleado.cliente_id, empleado.id, leido.filas, { actualizarExistentes: actualizar && !soloAgregar(empleado), usuario: empleado.nombre_completo },
         (hechas, total) => setProgreso({ hechas, total }));
       setResultado(r);
       if (r.errores.length === 0) toast.success(`Listo: ${num(r.nuevos)} nuevos y ${num(r.actualizados)} actualizados`);

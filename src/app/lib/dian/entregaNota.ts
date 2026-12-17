@@ -14,7 +14,7 @@ import { construirAttachedDocument, nombresArchivoEntrega } from './attachedDocu
 import { obtenerTransporteDian } from './transporteDian';
 import { construirUrlQR } from './softwareSecurityCode';
 import { empresaEnLaNube } from './representacionGrafica';
-import { CONCEPTOS_NOTA_CREDITO, CONCEPTOS_NOTA_DEBITO, type FacturaElectronicaDian, type NotaAjusteDian } from './types';
+import { CONCEPTOS_NOTA_CREDITO, CONCEPTOS_NOTA_DEBITO, CONCEPTOS_NOTA_TIQUETE_POS, type FacturaElectronicaDian, type NotaAjusteDian } from './types';
 import { identificacionCompradorDelXml, obtenerFacturaPorId } from '../supabase/facturaElectronicaDianService';
 import { obtenerNotaPorId } from '../supabase/notaAjusteDianService';
 import { cargarImagen, encajar } from '../pdfGenerator';
@@ -26,7 +26,9 @@ const fechaCorta = (f: string) => (/^\d{4}-\d{2}-\d{2}/.test(f) ? `${f.slice(8, 
 const leer = (xml: string, nombre: string) =>
   xml.match(new RegExp(`<(?:\\w+:)?${nombre}(?:\\s[^>]*)?>([^<]*)</(?:\\w+:)?${nombre}>`))?.[1]?.trim() ?? '';
 
-export const tituloNota = (nota: Pick<NotaAjusteDian, 'tipo'>) => (nota.tipo === 'credito' ? 'Nota crédito electrónica' : 'Nota débito electrónica');
+export const tituloNota = (nota: Pick<NotaAjusteDian, 'tipo'>, factura?: Pick<FacturaElectronicaDian, 'tipoDocumento'>) => (
+  factura?.tipoDocumento === 'documento_equivalente' ? 'Nota de ajuste al documento equivalente'
+    : nota.tipo === 'credito' ? 'Nota crédito electrónica' : 'Nota débito electrónica');
 
 /**
  * true si la nota salió a nombre de un comprador distinto al de la factura
@@ -58,12 +60,14 @@ export async function generarNotaPDF(nota: NotaAjusteDian, factura: FacturaElect
   if (!nota.xml) throw new Error('Esta nota no tiene XML guardado');
   const docXml = parseDianXml(nota.xml).documento;
   if (!docXml) throw new Error('No se pudo leer el XML de la nota');
+  const esTiquete = factura.tipoDocumento === 'documento_equivalente';
   const ambiente = factura.emisor.ambiente ?? 'habilitacion';
   const cude = nota.cude || docXml.cufe;
   const ar = respuestaDianXml(nota);
   const respuestaBloque = ar?.match(/<cac:Response>[\s\S]*?<\/cac:Response>/)?.[0] ?? '';
   const conceptoCodigo = nota.xml.match(/<cac:DiscrepancyResponse>[\s\S]*?<cbc:ResponseCode>([^<]+)/)?.[1] || nota.conceptoCodigo || '';
-  const conceptos: ReadonlyArray<{ codigo: string; label: string }> = nota.tipo === 'credito' ? CONCEPTOS_NOTA_CREDITO : CONCEPTOS_NOTA_DEBITO;
+  const conceptos: ReadonlyArray<{ codigo: string; label: string }> = esTiquete ? CONCEPTOS_NOTA_TIQUETE_POS
+    : nota.tipo === 'credito' ? CONCEPTOS_NOTA_CREDITO : CONCEPTOS_NOTA_DEBITO;
   const concepto = conceptos.find((c) => c.codigo === conceptoCodigo)?.label || '';
   const ref = docXml.documentoReferencia;
   const e = docXml.emisor;
@@ -99,7 +103,7 @@ export async function generarNotaPDF(nota: NotaAjusteDian, factura: FacturaElect
   lineasEmisor.forEach((l, i) => pdf.text(l, xTexto, y + 9 + i * 4));
 
   pdf.setFont('helvetica', 'bold').setFontSize(12).setTextColor(20, 24, 31);
-  pdf.text(tituloNota(nota).toUpperCase(), DER, y + 4, { align: 'right' });
+  pdf.setFontSize(esTiquete ? 9.5 : 12).text(tituloNota(nota, factura).toUpperCase(), DER, y + 4, { align: 'right' });
   pdf.setFontSize(18).text(docXml.numeroCompleto || nota.numeroNota, DER, y + 12, { align: 'right' });
   pdf.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(70, 76, 85);
   pdf.text(`Emitida: ${fechaCorta(docXml.fechaEmision)} ${docXml.horaEmision.slice(0, 8)}`, DER, y + 17, { align: 'right' });
@@ -127,11 +131,11 @@ export async function generarNotaPDF(nota: NotaAjusteDian, factura: FacturaElect
     c.email ? `Correo: ${c.email}` : '',
     c.telefono ? `Tel. ${c.telefono}` : '',
   ].filter(Boolean), altoCajas);
-  caja(IZQ + anchoCaja + 4, 'FACTURA QUE AFECTA', [
-    `Factura electrónica de venta ${ref?.numero || factura.numeroFactura}${ref?.fecha ? ` del ${fechaCorta(ref.fecha)}` : ''}`,
+  caja(IZQ + anchoCaja + 4, esTiquete ? 'TIQUETE QUE AFECTA' : 'FACTURA QUE AFECTA', [
+    `${esTiquete ? 'Tiquete POS electrónico' : 'Factura electrónica de venta'} ${ref?.numero || factura.numeroFactura}${ref?.fecha ? ` del ${fechaCorta(ref.fecha)}` : ''}`,
     `Concepto: ${conceptoCodigo}${concepto ? ` · ${concepto}` : ''}`,
     `Motivo: ${nota.motivo}`,
-    `CUFE: ${ref?.cufe || factura.cufe || ''}`,
+    `${esTiquete ? 'CUDE' : 'CUFE'}: ${ref?.cufe || factura.cufe || ''}`,
   ], altoCajas);
   y += altoCajas + 4;
 
@@ -185,7 +189,7 @@ export async function generarNotaPDF(nota: NotaAjusteDian, factura: FacturaElect
 
   pdf.setFontSize(7.5).setTextColor(90, 96, 105);
   pdf.text(pdf.splitTextToSize(
-    `Representación gráfica de la ${tituloNota(nota).toLowerCase()} ${nota.numeroNota}, generada desde el XML validado por la DIAN. Software: Codec Pos.`,
+    `Representación gráfica de la ${tituloNota(nota, factura).toLowerCase()} ${nota.numeroNota}, generada desde el XML validado por la DIAN. Software: Codec Pos.`,
     DER - IZQ,
   ) as string[], IZQ, y);
 
@@ -250,7 +254,7 @@ export async function enviarNotaPorCorreo(nota: NotaAjusteDian, factura: Factura
   const texto = [
     `Señores ${factura.adquirente.nombreORazonSocial}:`,
     '',
-    `Adjuntamos la ${tituloNota(nota).toLowerCase()} ${nota.numeroNota} por $${Math.round(nota.total).toLocaleString('es-CO')}, que afecta la factura ${factura.numeroFactura}.`,
+    `Adjuntamos la ${tituloNota(nota, factura).toLowerCase()} ${nota.numeroNota} por $${Math.round(nota.total).toLocaleString('es-CO')}, que afecta ${factura.tipoDocumento === 'documento_equivalente' ? 'el tiquete POS' : 'la factura'} ${factura.numeroFactura}.`,
     `Motivo: ${nota.motivo}`,
     'El archivo ZIP contiene la nota con la validación de la DIAN (XML) y su representación gráfica (PDF).',
     `\nCUDE: ${nota.cude}`,
@@ -264,7 +268,7 @@ export async function enviarNotaPorCorreo(nota: NotaAjusteDian, factura: Factura
       accion: 'enviar',
       destino,
       // Formato de asunto de la DIAN: Evento;Número;NIT emisor;Emisor;Número;Código;Línea de negocio.
-      asunto: `${tipo};${nota.numeroNota};${factura.emisor.nit};${negocio};${nota.numeroNota};${nota.tipo === 'credito' ? '91' : '92'};`,
+      asunto: `${tipo};${nota.numeroNota};${factura.emisor.nit};${negocio};${nota.numeroNota};${factura.tipoDocumento === 'documento_equivalente' ? '94' : nota.tipo === 'credito' ? '91' : '92'};`,
       texto,
       adjuntos: [
         { nombre: paquete.nombreZip, base64: await aBase64(paquete.zip), tipo: 'application/zip' },

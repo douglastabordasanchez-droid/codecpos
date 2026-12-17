@@ -14,7 +14,7 @@ import {
   AlertCircle, TrendingDown, AlertTriangle, FileSpreadsheet,
   X, Loader2, TrendingUp, FlaskConical, PackagePlus, RefreshCw,
   ShoppingBasket, BarChart2, ArrowUpCircle, CheckCircle2, Globe,
-  Download,
+  Download, ClipboardList,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -29,6 +29,7 @@ import { ImportMasivaCSV } from './ImportMasivaCSV';
 import { ModalNuevoProducto } from './ModalNuevoProducto';
 import { EditProductModal } from './EditProductModal';
 import { ModalEntradaMercancia } from './ModalEntradaMercancia';
+import { ReporteEntradas } from '../inventario/ReporteEntradas';
 import { ModalMargenGanancia } from './ModalMargenGanancia';
 import { IngredienteEditorModal } from './IngredienteEditorModal';
 import { EVENTO_RECETARIO_ACTUALIZADO } from '../../lib/recetarioLocal';
@@ -114,7 +115,7 @@ export default function ProductosPage() {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [categoriasGlobal, setCategoriasGlobal] = useState<CategoriaGlobal[]>([]);
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'productos' | 'ingredientes'>('productos');
+  const [activeTab, setActiveTab] = useState<'productos' | 'ingredientes' | 'reportes'>('productos');
   const [ingredientes, setIngredientes] = useState<IngredienteInventarioItem[]>([]);
   const [searchIngrediente, setSearchIngrediente] = useState('');
   const [restockTarget, setRestockTarget] = useState<IngredienteInventarioItem | null>(null);
@@ -659,6 +660,7 @@ export default function ProductosPage() {
           {([
             { id: 'productos' as const,    icon: Package,      label: 'Productos',    count: productosBase.length },
             ...(tienePanaderia ? [{ id: 'ingredientes' as const, icon: FlaskConical, label: 'Ingredientes', count: ingredientes.length, alert: ingStats.bajoStock + ingStats.agotados }] : []),
+            { id: 'reportes' as const, icon: ClipboardList, label: 'Reporte de entradas' },
           ]).map(tab => (
             <button
               key={tab.id}
@@ -671,9 +673,11 @@ export default function ProductosPage() {
             >
               <tab.icon className="w-4 h-4" />
               {tab.label}
-              <span className={`px-1.5 py-0.5 rounded-full text-xs font-bold ${darkMode ? 'bg-slate-700 text-gray-300' : 'bg-gray-100 text-gray-600'}`}>
-                {tab.count}
-              </span>
+              {'count' in tab && (
+                <span className={`px-1.5 py-0.5 rounded-full text-xs font-bold ${darkMode ? 'bg-slate-700 text-gray-300' : 'bg-gray-100 text-gray-600'}`}>
+                  {tab.count}
+                </span>
+              )}
               {'alert' in tab && tab.alert > 0 && (
                 <span className="w-2 h-2 rounded-full bg-red-500 absolute top-2 right-1 animate-pulse" />
               )}
@@ -683,6 +687,10 @@ export default function ProductosPage() {
             </button>
           ))}
         </div>
+
+        {activeTab === 'reportes' && (
+          <ReporteEntradas oscuro={darkMode} nombreTienda={(id) => tiendas.find((t) => t.id === id)?.nombre || (id === 'tienda_principal' ? 'Principal' : id)} />
+        )}
 
         {/* ══════════════════════════════════════
             TAB: INGREDIENTES

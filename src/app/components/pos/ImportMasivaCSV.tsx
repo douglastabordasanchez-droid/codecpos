@@ -4,6 +4,7 @@
  * VERSIÓN REFACTORIZADA - SIN ERRORES
  */
 
+import { aumentosDeStock, registrarEntradas } from '../../lib/entradasInventario';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router';
@@ -505,11 +506,15 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
       return;
     }
 
+    const antesDeImportar = leerProductosCaja();
+    const anotarEntradas = () => registrarEntradas(aumentosDeStock(antesDeImportar, leerProductosCaja()), { origen: 'importacion' });
+
     if (filasPlantilla) {
       setUploading(true);
       try {
         const r = aplicarPlantillaEnCaja(leerProductosCaja(), filasPlantilla, tipoNegocioGlobal);
         localStorage.setItem('pos-productos', JSON.stringify(r.productos));
+        anotarEntradas();
         toast.success(`${r.actualizados} productos actualizados y ${r.nuevos} nuevos`);
         setPreview([]); setTotalRows(0); setValidRows(0); setErrors([]); setFileName(''); setProductosParsed([]); setFilasPlantilla(null); setShowPlantillas(true);
         onImportComplete();
@@ -609,6 +614,7 @@ export function ImportMasivaCSV({ isOpen, onClose, onImportComplete }: ImportMas
       });
 
       console.log('✅ Importación completada');
+      anotarEntradas();
       
       // Limpiar estado
       setPreview([]);

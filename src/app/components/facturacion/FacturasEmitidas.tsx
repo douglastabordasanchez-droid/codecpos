@@ -20,7 +20,7 @@ import { enviarFacturaPorCorreoNegocio } from '../../lib/dian/correoFacturas';
 import { facturaReemplazada, referenciaVenta } from '../../lib/dian/refacturar';
 import { ModalFacturarDeNuevo } from './ModalFacturarDeNuevo';
 import {
-  CONCEPTOS_NOTA_CREDITO, CONCEPTOS_NOTA_DEBITO,
+  CONCEPTOS_NOTA_CREDITO, CONCEPTOS_NOTA_DEBITO, CONCEPTOS_NOTA_TIQUETE_POS,
   type FacturaElectronicaDian, type EstadoDocumentoDian, type ResolucionDian,
   type TipoNotaAjuste, type NotaAjusteDian, type ItemFacturaDian,
 } from '../../lib/dian/types';
@@ -481,11 +481,11 @@ export function FacturasEmitidas({ clienteId, recarga = 0, onVerNotas, correoCon
                           </button>
                         )}
                         <button
-                          title={f.tipoDocumento === 'documento_equivalente'
-                            ? 'Las notas sobre tiquetes POS todavía no están disponibles'
+                          title={f.estado === 'accepted' && f.tipoDocumento === 'documento_equivalente'
+                            ? 'Emitir nota de ajuste del tiquete POS'
                             : f.estado === 'accepted' ? 'Emitir nota de ajuste (crédito / débito)' : 'Solo se pueden emitir notas sobre facturas aprobadas por la DIAN'}
                           onClick={() => abrirNota(f)}
-                          disabled={f.estado !== 'accepted' || f.tipoDocumento === 'documento_equivalente'}
+                          disabled={f.estado !== 'accepted'}
                           className="h-8 w-8 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed"
                         >
                           <FileMinus2 className="w-3.5 h-3.5" />
@@ -636,7 +636,7 @@ export function FacturasEmitidas({ clienteId, recarga = 0, onVerNotas, correoCon
             )}
 
             <div className="flex gap-2">
-              {(['credito', 'debito'] as TipoNotaAjuste[]).map((t) => (
+              {((facturaNota.tipoDocumento === 'documento_equivalente' ? ['credito'] : ['credito', 'debito']) as TipoNotaAjuste[]).map((t) => (
                 <button
                   key={t}
                   onClick={() => setFormNota((s) => ({
@@ -645,7 +645,7 @@ export function FacturasEmitidas({ clienteId, recarga = 0, onVerNotas, correoCon
                   }))}
                   className={`flex-1 h-10 rounded-lg text-sm font-bold ${formNota.tipo === t ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 border border-slate-800 text-slate-400'}`}
                 >
-                  {t === 'credito' ? 'Nota crédito' : 'Nota débito'}
+                  {facturaNota.tipoDocumento === 'documento_equivalente' ? 'Nota de ajuste' : t === 'credito' ? 'Nota crédito' : 'Nota débito'}
                 </button>
               ))}
             </div>
@@ -667,7 +667,7 @@ export function FacturasEmitidas({ clienteId, recarga = 0, onVerNotas, correoCon
               <span className="text-xs text-slate-400">Concepto</span>
               <select value={formNota.conceptoCodigo} onChange={(e) => setFormNota((s) => ({ ...s, conceptoCodigo: e.target.value }))} className={`${campo} w-full`}>
                 <option value="">Selecciona...</option>
-                {(formNota.tipo === 'credito' ? CONCEPTOS_NOTA_CREDITO : CONCEPTOS_NOTA_DEBITO).map((c) => (
+                {(facturaNota.tipoDocumento === 'documento_equivalente' ? CONCEPTOS_NOTA_TIQUETE_POS : formNota.tipo === 'credito' ? CONCEPTOS_NOTA_CREDITO : CONCEPTOS_NOTA_DEBITO).map((c) => (
                   <option key={c.codigo} value={c.codigo}>{c.label}</option>
                 ))}
               </select>
@@ -718,7 +718,7 @@ export function FacturasEmitidas({ clienteId, recarga = 0, onVerNotas, correoCon
               <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2.5">
                 <p className="text-xs text-slate-400">Valor de la nota</p>
                 <p className="text-white font-bold">{money(facturaNota.total)}</p>
-                <p className="text-xs text-slate-500 mt-1">Anula la factura completa: la venta queda devuelta y todo vuelve al inventario.</p>
+                <p className="text-xs text-slate-500 mt-1">Anula {facturaNota.tipoDocumento === 'documento_equivalente' ? 'el tiquete completo' : 'la factura completa'}: la venta queda devuelta y todo vuelve al inventario.</p>
               </div>
             ) : esDevolucion && lineasElegidas.length > 0 ? (
               <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2.5">

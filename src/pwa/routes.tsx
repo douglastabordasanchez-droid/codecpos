@@ -38,6 +38,7 @@ const AlertasPage = lazyConReintento(() => import('./pages/AlertasPage'));
 const InventarioPage = lazyConReintento(() => import('./pages/InventarioPage'));
 const ProductoFormPage = lazyConReintento(() => import('./pages/ProductoFormPage'));
 const ImportarProductosPage = lazyConReintento(() => import('./pages/ImportarProductosPage'));
+const ReporteEntradasPage = lazyConReintento(() => import('./pages/ReporteEntradasPage'));
 const EntradaInventarioPage = lazyConReintento(() => import('./pages/EntradaInventarioPage'));
 const EncargosPage = lazyConReintento(() => import('./pages/EncargosPage'));
 const EscanerPage = lazyConReintento(() => import('./pages/EscanerPage'));
@@ -102,6 +103,7 @@ export const router = createBrowserRouter([
       { path: 'inventario/importar', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PRODUCTOS}><ImportarProductosPage /></ModuloGate></ConSuspense> },
       { path: 'encargos', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PANADERIA_ONCES}><EncargosPage /></ModuloGate></ConSuspense> },
       { path: 'inventario/entrada', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PRODUCTOS}><EntradaInventarioPage /></ModuloGate></ConSuspense> },
+      { path: 'inventario/reporte', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PRODUCTOS}><ReporteEntradasPage /></ModuloGate></ConSuspense> },
       { path: 'inventario/:id', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PRODUCTOS}><ProductoFormPage /></ModuloGate></ConSuspense> },
       { path: 'escaner', element: <ConSuspense><ModuloGate modulo={ModuloPOS.PRODUCTOS}><EscanerPage /></ModuloGate></ConSuspense> },
       { path: 'gastos', element: <ConSuspense><ModuloGate modulo={ModuloPOS.GASTOS}><GastosPage /></ModuloGate></ConSuspense> },

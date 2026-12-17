@@ -10,6 +10,9 @@
  *   · CorporateRegistrationScheme lleva el prefijo de la nota (NCCP), no el
  *     de la factura: con DBM la DIAN rechaza con la regla CAJ50.
  *   · La nota débito totaliza en cac:RequestedMonetaryTotal.
+ *   · Sobre un tiquete POS no va una nota crédito de factura sino la «nota de
+ *     ajuste al documento equivalente» (anexo del documento equivalente v1.0,
+ *     10.12.1): tipo 94, su propio ProfileID y el CUDE del tiquete.
  *
  * Recibe la nota Y la factura original — nunca relee el perfil fiscal en
  * vivo; el emisor de la nota es siempre el mismo snapshot congelado que
@@ -28,6 +31,8 @@ import {
 export function construirXmlNotaAjuste(nota: NotaAjusteDian, facturaOriginal: FacturaElectronicaDian, extension: DianExtensionData): string {
   const emisor = facturaOriginal.emisor;
   const esCredito = nota.tipo === 'credito';
+  const esTiquete = facturaOriginal.tipoDocumento === 'documento_equivalente';
+  if (esTiquete && !esCredito) throw new DatosFiscalesIncompletos('Un tiquete POS electrónico solo admite nota de ajuste de tipo crédito.');
   const raiz = esCredito ? 'CreditNote' : 'DebitNote';
   const ambiente = emisor.ambiente === 'produccion' ? '1' : '2';
 
@@ -52,13 +57,13 @@ export function construirXmlNotaAjuste(nota: NotaAjusteDian, facturaOriginal: Fa
 ${construirBloqueDianExtensions(emisor, extension, '', false)}
   <cbc:UBLVersionID>UBL 2.1</cbc:UBLVersionID>
   <cbc:CustomizationID>${esCredito ? '20' : '30'}</cbc:CustomizationID>
-  <cbc:ProfileID>DIAN 2.1: Nota ${esCredito ? 'Crédito' : 'Débito'} de Factura Electrónica de Venta</cbc:ProfileID>
+  <cbc:ProfileID>DIAN 2.1: ${esTiquete ? 'Nota de ajuste crédito al documento equivalente' : `Nota ${esCredito ? 'Crédito' : 'Débito'} de Factura Electrónica de Venta`}</cbc:ProfileID>
   <cbc:ProfileExecutionID>${ambiente}</cbc:ProfileExecutionID>
   <cbc:ID>${escapeXml(nota.numeroNota)}</cbc:ID>
   <cbc:UUID schemeID="${ambiente}" schemeName="CUDE-SHA384">${escapeXml(nota.cude || '')}</cbc:UUID>
   <cbc:IssueDate>${fecha}</cbc:IssueDate>
   <cbc:IssueTime>${horaColombia(nota.fechaEmision)}</cbc:IssueTime>${esCredito ? `
-  <cbc:CreditNoteTypeCode>91</cbc:CreditNoteTypeCode>` : ''}
+  <cbc:CreditNoteTypeCode>${esTiquete ? '94' : '91'}</cbc:CreditNoteTypeCode>` : ''}
   ${MONEDA}
   <cbc:LineCountNumeric>${doc.lineas.length}</cbc:LineCountNumeric>
   <cac:DiscrepancyResponse>
@@ -69,8 +74,9 @@ ${construirBloqueDianExtensions(emisor, extension, '', false)}
   <cac:BillingReference>
     <cac:InvoiceDocumentReference>
       <cbc:ID>${escapeXml(facturaOriginal.numeroFactura)}</cbc:ID>
-      <cbc:UUID schemeName="CUFE-SHA384">${escapeXml(facturaOriginal.cufe || '')}</cbc:UUID>
-      <cbc:IssueDate>${fechaColombia(facturaOriginal.fechaEmision)}</cbc:IssueDate>
+      <cbc:UUID schemeName="${esTiquete ? 'CUDE-SHA384' : 'CUFE-SHA384'}">${escapeXml(facturaOriginal.cufe || '')}</cbc:UUID>
+      <cbc:IssueDate>${fechaColombia(facturaOriginal.fechaEmision)}</cbc:IssueDate>${esTiquete ? `
+      <cbc:DocumentTypeCode>20</cbc:DocumentTypeCode>` : ''}
     </cac:InvoiceDocumentReference>
   </cac:BillingReference>
 ${bloqueEmisor(emisor, nota.prefijo || extension.prefix, cobraIva)}
@@ -79,7 +85,7 @@ ${bloquePago(facturaOriginal.pago, fecha)}
 ${[
     bloqueTributosDocumento(doc),
     bloqueTotales(doc, esCredito ? 'LegalMonetaryTotal' : 'RequestedMonetaryTotal'),
-    bloqueLineas(doc.lineas, esCredito ? 'CreditNoteLine' : 'DebitNoteLine', esCredito ? 'CreditedQuantity' : 'DebitedQuantity'),
+    bloqueLineas(doc.lineas, esCredito ? 'CreditNoteLine' : 'DebitNoteLine', esCredito ? 'CreditedQuantity' : 'DebitedQuantity', esTiquete),
   ].filter(Boolean).join('\n')}
 </${raiz}>`;
 }

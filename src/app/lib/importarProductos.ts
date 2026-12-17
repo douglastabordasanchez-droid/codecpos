@@ -6,6 +6,7 @@
  * lotes que actualiza por código los productos que ya existen en vez de
  * duplicarlos. Pensada para catálogos grandes (20.000 referencias).
  */
+import { registrarEntradas } from './entradasInventario';
 import * as XLSX from 'xlsx';
 import { getSupabaseClient } from './supabase/config';
 import { KILOS_POR_LIBRA } from './promoPrecioCantidad';
@@ -438,7 +439,7 @@ export async function importarProductos(
   clienteId: string,
   empleadoId: string | null,
   filas: FilaImportada[],
-  opciones: { actualizarExistentes: boolean },
+  opciones: { actualizarExistentes: boolean; usuario?: string },
   progreso?: (hechas: number, total: number) => void,
 ): Promise<ResultadoImportacion> {
   const client = getSupabaseClient();
@@ -450,6 +451,14 @@ export async function importarProductos(
   // Con inventario por sedes en la nube el stock de los existentes se carga por conteo (ver abajo).
   const { data: cfgSedes } = await client.rpc('obtener_config_multitienda');
   const stockPorConteo = !!(cfgSedes as any)?.nube;
+
+  // Constancia para Inventario › Reporte de entradas: solo lo que aumentó.
+  const anotarEntradas = (guardadas: Record<string, unknown>[], stockPrevio: (f: Record<string, unknown>) => number) =>
+    registrarEntradas(guardadas.filter((f) => f.tipo_producto !== 'servicio').map((f) => ({
+      productoRef: f.id ? String(f.id) : undefined, codigo: f.codigo_barras ? String(f.codigo_barras) : undefined, producto: String(f.nombre || ''),
+      cantidad: (Number(f.stock) || 0) - stockPrevio(f), costo: Number(f.costo) || undefined,
+      unidad: f.tipo_producto === 'granel' ? 'kg' : f.unidad ? String(f.unidad) : undefined,
+    })), { origen: 'importacion', clienteId, usuario: opciones.usuario });
 
   for (let i = 0; i < validas.length; i += LOTE) {
     const lote = validas.slice(i, i + LOTE);
@@ -512,7 +521,10 @@ export async function importarProductos(
     if (nuevos.length > 0) {
       const { error } = await client.from('productos').insert(nuevos);
       if (error) resultado.errores.push(`Filas ${lote[0].fila} a ${lote[lote.length - 1].fila}: ${error.message}`);
-      else resultado.nuevos += nuevos.length;
+      else {
+        resultado.nuevos += nuevos.length;
+        anotarEntradas(nuevos, () => 0);
+      }
     }
     if (cambios.length > 0) {
       // El stock de los que ya existen va aparte, como conteo («lo que tienes hoy») y con
@@ -525,6 +537,7 @@ export async function importarProductos(
       if (error) resultado.errores.push(`Actualizando filas ${lote[0].fila} a ${lote[lote.length - 1].fila}: ${error.message}`);
       else {
         resultado.actualizados += cambios.length;
+        anotarEntradas(cambios, (c) => Number((existentesPorId.get(String(c.id)) as any)?.stock) || 0);
         if (stockPorConteo && conteos.length > 0) {
           const { error: e } = await client.rpc('cargar_stock_sede', { p_tienda: 'tienda_principal', p_items: conteos, p_modo: 'fijar' });
           if (e) resultado.errores.push(`Stock de las filas ${lote[0].fila} a ${lote[lote.length - 1].fila}: ${e.message}`);

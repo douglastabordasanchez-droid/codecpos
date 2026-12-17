@@ -4,6 +4,7 @@
  * suma al inventario y actualiza el costo. Todo o nada: lo ejecuta la RPC
  * causar_documento_electronico en una sola transacción.
  */
+import { registrarEntradas } from '../../lib/entradasInventario';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { X, PackagePlus, Search, Loader2 } from 'lucide-react';
@@ -114,6 +115,10 @@ export function ModalCausar({ documento, clienteId, operador, onCerrar, onCausad
           costoUnitario: l.cantidad > 0 ? Math.round((l.valorBruto / l.cantidad) * 100) / 100 : l.precioUnitario,
         })),
       });
+      registrarEntradas(asociadas.map((l) => ({
+        productoRef: asociacion[l.numero], producto: nombrePorId.get(asociacion[l.numero]) || l.descripcion || '', cantidad: l.cantidad,
+        costo: l.cantidad > 0 ? Math.round((l.valorBruto / l.cantidad) * 100) / 100 : undefined,
+      })), { origen: 'compra', proveedor: documento.emisorNombre || undefined, factura: documento.numeroCompleto || undefined, clienteId, usuario: operador.nombre });
       toast.success(`${documento.numeroCompleto || 'Documento'} causado`, {
         description: asociadas.length > 0
           ? `Gasto registrado y ${asociadas.length} ${asociadas.length === 1 ? 'producto actualizado' : 'productos actualizados'} en inventario`

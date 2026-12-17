@@ -10,6 +10,7 @@
  * - 💰 MARGEN DE GANANCIA AUTOMÁTICO (NUEVO)
  */
 
+import { aumentosDeStock, registrarEntradas } from '../../lib/entradasInventario';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -178,6 +179,7 @@ export function ModalNuevoProducto({ isOpen, onClose, onProductCreated }: ModalN
 
       productosLocal.push(nuevoProducto);
       localStorage.setItem('pos-productos', JSON.stringify(productosLocal));
+      registrarEntradas(aumentosDeStock([], [nuevoProducto]), { origen: 'producto_nuevo' });
       
       toast.success(`Producto "${nombre}" creado exitosamente`);
       

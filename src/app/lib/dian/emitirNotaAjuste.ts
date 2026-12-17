@@ -19,7 +19,7 @@
  *
  * Funciona igual desde Electron y desde la web (ver transporteDian.ts).
  */
-import type { NotaAjusteDian, TipoNotaAjuste, ItemFacturaDian, FacturaElectronicaDian } from './types';
+import { CONCEPTOS_NOTA_TIQUETE_POS, type NotaAjusteDian, type TipoNotaAjuste, type ItemFacturaDian, type FacturaElectronicaDian } from './types';
 import { calcularCudeNota } from './calcularCudeNota';
 import { calcularSoftwareSecurityCode, construirUrlQR } from './softwareSecurityCode';
 import { construirXmlNotaAjuste } from './notaAjusteXmlBuilder';
@@ -92,11 +92,11 @@ export async function emitirNotaAjuste(datos: DatosNotaAjuste): Promise<NotaAjus
   if (factura.estado !== 'accepted') {
     throw new Error(`Solo se pueden emitir notas de ajuste sobre facturas aceptadas por la DIAN (estado actual: "${factura.estado}")`);
   }
+  // El tiquete POS se corrige con la «nota de ajuste al documento
+  // equivalente», que solo se maneja de tipo crédito (ver notaAjusteXmlBuilder).
   if (factura.tipoDocumento === 'documento_equivalente') {
-    // El tiquete POS se corrige con la «nota de ajuste del documento
-    // equivalente», que tiene su propio formato en el anexo del POS. Una nota
-    // crédito de factura sobre un CUDE de POS la rechazaría la DIAN.
-    throw new Error('Las notas sobre tiquetes POS electrónicos todavía no están disponibles: este documento solo admite nota de ajuste del documento equivalente.');
+    if (datos.tipo !== 'credito') throw new Error('Un tiquete POS electrónico solo admite nota de ajuste de tipo crédito.');
+    if (!CONCEPTOS_NOTA_TIQUETE_POS.some((c) => c.codigo === datos.conceptoCodigo)) throw new Error('Ese concepto no existe para la nota de ajuste de un tiquete POS.');
   }
 
   const resoluciones = await listarResolucionesPerfil(datos.perfilFiscalId);

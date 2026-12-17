@@ -21,6 +21,7 @@ import { descargarConfiguracionEmpresaDesdeNube, sincronizarConfiguracionEmpresa
 import { listarCuentasCartera, guardarCuentaCarteraRaw, registrarAbonoEnCierre, CuentaCartera } from './carteraService';
 import { listarClientes, guardarClienteRaw, Cliente } from './fidelizacionService';
 import { enterSyncCycle } from './tenantTransition';
+import { subirEntradasPendientes } from './entradasInventario';
 
 /**
  * Ritmo de la sincronización (antes: los 21 pasos, con todas las descargas, cada 30 s).
@@ -749,6 +750,7 @@ class SyncService {
       ['push_cierres', () => this.pushCierresPendientes(client, clienteId)],
       ['push_devoluciones', () => this.pushDevolucionesLocalStorage(client, clienteId)],
       ['push_cartera', () => this.pushCarteraPendiente(client, clienteId)],
+      ['push_entradas_inventario', () => subirEntradasPendientes(clienteId)],
       ['push_heartbeat', () => this.pushSesionActivaHeartbeat(client, clienteId)],
     ];
     const pasos: Array<[string, () => Promise<void>]> = [

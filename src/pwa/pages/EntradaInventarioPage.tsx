@@ -5,6 +5,7 @@
  * diferencia con ajustar_stock_producto (migración 0144), con su constancia
  * «Entrada · proveedor · factura» en el kardex; así no se pisa lo vendido.
  */
+import { registrarEntradas } from '../../app/lib/entradasInventario';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Check, Loader2, Minus, PackagePlus, Plus, Search, Trash2 } from 'lucide-react';
@@ -23,6 +24,7 @@ interface ProductoFila {
   stock: number | null;
   costo: number | null;
   tipo_producto: string | null;
+  unidad: string | null;
 }
 
 interface Linea {
@@ -53,7 +55,7 @@ export default function EntradaInventarioPage() {
   useEffect(() => {
     const client = getSupabaseClient();
     if (!client || !empleado) return;
-    client.from('productos').select('id, nombre, codigo_barras, stock, costo, tipo_producto')
+    client.from('productos').select('id, nombre, codigo_barras, stock, costo, tipo_producto, unidad')
       .eq('cliente_id', empleado.cliente_id).eq('activo', true).order('nombre').limit(20000)
       .then(({ data }) => { setProductos((data as ProductoFila[]) || []); setCargando(false); });
   }, [empleado?.cliente_id]);
@@ -124,16 +126,24 @@ export default function EntradaInventarioPage() {
     setGuardando(true);
     const referencia = ['Entrada', proveedor.trim(), factura.trim() ? `Fact. ${factura.trim()}` : ''].filter(Boolean).join(' · ').slice(0, 120);
     const fallidas: string[] = [];
+    const sumadas: Linea[] = [];
     for (const l of validas) {
       const { error } = await client.rpc('ajustar_stock_producto', {
         p_producto: l.producto.id, p_tienda: sede, p_delta: Number(l.cantidad), p_referencia: referencia,
       });
       if (error) { fallidas.push(l.producto.nombre); continue; }
+      sumadas.push(l);
       const costoNuevo = Number(l.costo) || 0;
       if (costoNuevo > 0 && costoNuevo !== Number(l.producto.costo)) {
         await client.from('productos').update({ costo: costoNuevo, updated_at: new Date().toISOString() }).eq('id', l.producto.id);
       }
     }
+    // Constancia para Inventario › Reporte de entradas.
+    registrarEntradas(sumadas.map((l) => ({
+      productoRef: l.producto.id, codigo: l.producto.codigo_barras || undefined, producto: l.producto.nombre, cantidad: Number(l.cantidad),
+      costo: Number(l.costo) || Number(l.producto.costo) || undefined,
+      unidad: l.producto.tipo_producto === 'granel' ? 'kg' : l.producto.unidad || undefined,
+    })), { origen: 'entrada', tiendaId: sede, proveedor, factura, clienteId: empleado?.cliente_id, usuario: empleado?.nombre_completo });
     setGuardando(false);
     if (fallidas.length) {
       toast.error('Algunos productos no se sumaron', { description: fallidas.join(', ') });

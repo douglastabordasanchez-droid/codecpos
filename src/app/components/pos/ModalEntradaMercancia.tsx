@@ -7,6 +7,7 @@
  * como diferencia. Se suma sobre el stock del momento de guardar, así no se
  * pisa lo vendido mientras la ventana estaba abierta.
  */
+import { registrarEntradas } from '../../lib/entradasInventario';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, PackagePlus, Plus, Minus, Trash2, Search, Check } from 'lucide-react';
@@ -23,6 +24,7 @@ interface ProductoCaja {
   codigo?: string;
   stock?: number;
   costo?: number;
+  pesable?: boolean;
   tipoProducto?: string;
   esServicio?: boolean;
 }
@@ -137,15 +139,12 @@ export function ModalEntradaMercancia({ isOpen, onClose, onGuardado, darkMode }:
         }
       }
       localStorage.setItem('pos-productos', JSON.stringify(todos));
-      // Constancia local de la entrada (proveedor, factura y qué llegó).
-      try {
-        const historial = JSON.parse(localStorage.getItem('codecpos_entradas_mercancia') || '[]');
-        historial.unshift({
-          fecha: new Date().toISOString(), proveedor: proveedor.trim(), factura: factura.trim(), sede,
-          items: validas.map((l) => ({ id: l.producto.id, nombre: l.producto.nombre, cantidad: Number(l.cantidad) || 0, costo: Number(l.costo) || undefined })),
-        });
-        localStorage.setItem('codecpos_entradas_mercancia', JSON.stringify(historial.slice(0, 300)));
-      } catch { /* sin espacio: la entrada ya quedó en el stock */ }
+      // Constancia para Inventario › Reporte de entradas.
+      registrarEntradas(validas.map((l) => ({
+        productoRef: l.producto.id, codigo: l.producto.codigo, producto: l.producto.nombre, cantidad: Number(l.cantidad) || 0,
+        costo: Number(l.costo) || Number(l.producto.costo) || undefined,
+        unidad: l.producto.pesable || l.producto.tipoProducto === 'granel' ? 'kg' : undefined,
+      })), { origen: 'entrada', tiendaId: enOtraSede ? sede : 'tienda_principal', proveedor, factura });
       if (sinNube) toast.warning('Parte del stock quedó solo en este computador', { description: 'No se pudo subir a la nube; revisa el internet.' });
       toast.success('Entrada registrada', { description: `${unidades.toLocaleString('es-CO')} unidades sumadas al inventario.` });
       onGuardado();

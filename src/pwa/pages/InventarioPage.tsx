@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { obtenerInventarioUniversal, productoEnSede } from '../../app/lib/inventarioSede';
 import { useNavigate } from 'react-router';
-import { Plus, Search, Package, Upload, PackagePlus } from 'lucide-react';
+import { Plus, Search, Package, Upload, PackagePlus, ClipboardList } from 'lucide-react';
 import { Input } from '../../app/components/ui/input';
 import { Button } from '../../app/components/ui/button';
 import { getSupabaseClient } from '../../app/lib/supabase/config';
@@ -126,6 +126,17 @@ export default function InventarioPage() {
         </Button>
         </div>
       </div>
+
+      {!soloAgregar(empleado) && (
+        <div className="px-5 mb-3">
+          <button
+            onClick={() => navigate('/inventario/reporte')}
+            className="w-full h-11 px-4 rounded-2xl bg-slate-900/70 border border-slate-800 text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2"
+          >
+            <ClipboardList className="w-4 h-4 text-teal-400" /> Reporte de entradas por fecha
+          </button>
+        </div>
+      )}
 
       <SucursalFiltro />
 

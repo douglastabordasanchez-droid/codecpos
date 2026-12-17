@@ -1,3 +1,4 @@
+import { registrarEntradas } from '../../app/lib/entradasInventario';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router';
 import Cropper, { Area } from 'react-easy-crop';
@@ -371,6 +372,13 @@ export default function ProductoFormPage() {
         toast.error('El producto se guardó pero el stock no', { description: errorStock.message });
         return;
       }
+    }
+    const aumento = esNuevo ? stockNuevo : stockNuevo - stockAlAbrir.current;
+    if (aumento > 0 && !form.servicio) {
+      registrarEntradas([{
+        productoRef: guardado?.id, codigo: payload.codigo_barras || undefined, producto: payload.nombre, cantidad: aumento,
+        costo: payload.costo || undefined, unidad: form.unidad || undefined,
+      }], { origen: esNuevo ? 'producto_nuevo' : 'edicion', tiendaId: sede, clienteId: empleado.cliente_id, usuario: empleado.nombre_completo });
     }
     setGuardando(false);
 

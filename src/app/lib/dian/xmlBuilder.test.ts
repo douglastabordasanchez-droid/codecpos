@@ -295,6 +295,21 @@ describe('construirXmlNotaAjuste', () => {
     expect(x.texto('cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cac:CorporateRegistrationScheme/cbc:ID')).toBe('NC');
   });
 
+  it('nota de ajuste de un tiquete POS: tipo 94, perfil propio y CUDE del tiquete', () => {
+    const tiquete = facturaBase({ tipoDocumento: 'documento_equivalente', numeroFactura: 'MANA1' });
+    const x = leer(construirXmlNotaAjuste(nota('credito'), tiquete, { ...extension, prefix: 'NCCP' }));
+    expect(x.errores).toEqual([]);
+    expect(x.texto('cbc:CustomizationID')).toBe('20');
+    expect(x.texto('cbc:ProfileID')).toBe('DIAN 2.1: Nota de ajuste crédito al documento equivalente');
+    expect(x.texto('cbc:CreditNoteTypeCode')).toBe('94');
+    const ref = 'cac:BillingReference/cac:InvoiceDocumentReference';
+    expect(x.texto(`${ref}/cbc:ID`)).toBe('MANA1');
+    expect(x.todos(`${ref}/cbc:UUID`)[0].getAttribute('schemeName')).toBe('CUDE-SHA384');
+    expect(x.texto(`${ref}/cbc:DocumentTypeCode`)).toBe('20');
+    expect(x.todos('cac:CreditNoteLine/cac:Item/cac:StandardItemIdentification/cbc:ID')[0].getAttribute('schemeName')).toBe('Estándar de adopción del contribuyente');
+    expect(() => construirXmlNotaAjuste(nota('debito'), tiquete, extension)).toThrowError(/solo admite/);
+  });
+
   it('nota débito: raíz, líneas y totales propios', () => {
     const x = leer(construirXmlNotaAjuste(nota('debito'), factura, { ...extension, prefix: 'ND' }));
     expect(x.doc.documentElement!.nodeName).toBe('DebitNote');
