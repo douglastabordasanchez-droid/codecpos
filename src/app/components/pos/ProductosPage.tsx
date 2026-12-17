@@ -29,7 +29,7 @@ import { ImportMasivaCSV } from './ImportMasivaCSV';
 import { ModalNuevoProducto } from './ModalNuevoProducto';
 import { EditProductModal } from './EditProductModal';
 import { ModalEntradaMercancia } from './ModalEntradaMercancia';
-import { ReporteEntradas } from '../inventario/ReporteEntradas';
+import { ReportesInventario } from '../inventario/ReportesInventario';
 import { ModalMargenGanancia } from './ModalMargenGanancia';
 import { IngredienteEditorModal } from './IngredienteEditorModal';
 import { EVENTO_RECETARIO_ACTUALIZADO } from '../../lib/recetarioLocal';
@@ -214,6 +214,21 @@ export default function ProductosPage() {
     if (tienePanaderia || panaderiaCatIds.size === 0) return productos;
     return productos.filter(p => !panaderiaCatIds.has(p.categoriaId || ''));
   }, [productos, tienePanaderia, panaderiaCatIds]);
+
+  // Inventario › Reportes › Qué reponer: catálogo con el stock de la sede y las ventas de esta caja.
+  const cargarReposicion = useCallback(async (desde: Date) => {
+    const sede = tiendaActual?.id || 'tienda_principal';
+    const ventas = await electronStore.obtenerVentasPorRango(desde, new Date());
+    return {
+      productos: productosBase.filter((p: any) => p.tipoProducto !== 'servicio' && !p.esServicio && p.tipoInventario !== 'receta').map((p: any) => ({
+        id: p.id, nombre: p.nombre, codigo: p.codigo, categoria: p.categoria, stock: Number(p.stock) || 0, costo: Number(p.costo) || 0,
+        porPeso: !!p.pesable || p.tipoProducto === 'granel',
+      })),
+      ventas: (ventas as any[])
+        .filter((v) => !['anulada', 'devuelta', 'cancelada'].includes(String(v.estado || '')) && (tiendas.length < 2 || (v.tiendaId || 'tienda_principal') === sede))
+        .flatMap((v) => (v.items || []).map((i: any) => ({ productoId: i.productoId || i.id, nombre: i.nombre, cantidad: Number(i.cantidad) || 0 }))),
+    };
+  }, [productosBase, tiendaActual?.id, tiendas.length]);
 
   const ITEMS_PER_PAGE = 50;
   const [currentPage, setCurrentPage] = useState(1);
@@ -660,7 +675,7 @@ export default function ProductosPage() {
           {([
             { id: 'productos' as const,    icon: Package,      label: 'Productos',    count: productosBase.length },
             ...(tienePanaderia ? [{ id: 'ingredientes' as const, icon: FlaskConical, label: 'Ingredientes', count: ingredientes.length, alert: ingStats.bajoStock + ingStats.agotados }] : []),
-            { id: 'reportes' as const, icon: ClipboardList, label: 'Reporte de entradas' },
+            { id: 'reportes' as const, icon: ClipboardList, label: 'Reportes' },
           ]).map(tab => (
             <button
               key={tab.id}
@@ -689,7 +704,7 @@ export default function ProductosPage() {
         </div>
 
         {activeTab === 'reportes' && (
-          <ReporteEntradas oscuro={darkMode} nombreTienda={(id) => tiendas.find((t) => t.id === id)?.nombre || (id === 'tienda_principal' ? 'Principal' : id)} />
+          <ReportesInventario oscuro={darkMode} cargarReposicion={cargarReposicion} nombreTienda={(id) => tiendas.find((t) => t.id === id)?.nombre || (id === 'tienda_principal' ? 'Principal' : id)} />
         )}
 
         {/* ══════════════════════════════════════

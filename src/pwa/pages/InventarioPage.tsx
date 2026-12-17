@@ -133,7 +133,7 @@ export default function InventarioPage() {
             onClick={() => navigate('/inventario/reporte')}
             className="w-full h-11 px-4 rounded-2xl bg-slate-900/70 border border-slate-800 text-slate-200 text-sm font-semibold inline-flex items-center justify-center gap-2"
           >
-            <ClipboardList className="w-4 h-4 text-teal-400" /> Reporte de entradas por fecha
+            <ClipboardList className="w-4 h-4 text-teal-400" /> Reportes: entradas por fecha y qué reponer
           </button>
         </div>
       )}
