@@ -145,7 +145,7 @@ export function TirillaFacturaElectronica({ factura, embebida, onCerrar, onVerCa
             <div ref={ticketRef} className="tfe" style={{ padding: '10px 8px' }}>
               {cfg.logoUrl && (
                 <div className="c" style={{ marginBottom: 4 }}>
-                  <img src={cfg.logoUrl} alt="" style={{ maxWidth: '60%', maxHeight: 70, objectFit: 'contain' }} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  <img src={cfg.logoUrl} alt="" style={{ maxWidth: '75%', maxHeight: ancho > 250 ? 110 : 80, objectFit: 'contain', display: 'block', margin: '0 auto' }} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 </div>
               )}
               <div className="c b" style={{ fontSize: 13 }}>{cfg.razonSocial || cfg.nombreComercial}</div>

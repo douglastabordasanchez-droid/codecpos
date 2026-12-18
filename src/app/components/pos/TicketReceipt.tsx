@@ -600,8 +600,10 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
             src={config.logoUrl || logoImage}
             alt="Logo"
             style={{
-              maxWidth: '60px',
-              maxHeight: '40px',
+              // 80 mm: antes 60 x 40 px y salía diminuto (Manantiales, 2026-12-18).
+              maxWidth: '70%',
+              maxHeight: '110px',
+              objectFit: 'contain',
               margin: '0 auto',
               display: 'block'
             }}

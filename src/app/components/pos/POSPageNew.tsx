@@ -590,6 +590,8 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   // Precio rebajado en la báscula: se pregunta si queda como oferta o promoción.
   const [promoDesdePeso, setPromoDesdePeso] = useState<{ producto: Producto; pesoKg: number; precioKg: number } | null>(null);
   const [ofertaDesdePeso, setOfertaDesdePeso] = useState<{ productoId: string; cantidad: number; precioUnidad: number } | null>(null);
+  // Total de una pesada que se está cambiando en el carrito.
+  const [editandoTotalPeso, setEditandoTotalPeso] = useState<{ index: number; valor: string } | null>(null);
   const modulosUsuario = (usuarioActual?.modulosActivos || []) as ModuloPOS[];
   const usaControlModulosCliente = modulosUsuario.length > 0;
   const moduloPanaderiaOncesPermitido = esModuloActivoGlobal(ModuloPOS.PANADERIA_ONCES) && (esSuperUsuario
@@ -1755,6 +1757,21 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
     setProductoPesable(null);
     // Sin tarar aquí: con el producto todavía encima, la tara dejaba el
     // siguiente pesaje descontado (o en 0 al quitarlo).
+  };
+
+  // Cambiar en el carrito el total de una pesada: queda como precio por kilo de esa línea.
+  const guardarTotalPeso = (index: number) => {
+    const edicion = editandoTotalPeso;
+    setEditandoTotalPeso(null);
+    if (!edicion || edicion.index !== index) return;
+    const item = carrito[index];
+    const total = Number(edicion.valor) || 0;
+    if (!item?.peso || !(total > 0)) return;
+    const precioKg = Math.round((total / item.peso) * 100) / 100;
+    const catalogo = precioCatalogoConMods(item);
+    if (Math.round(total) === Math.round(precioFinalItem(item) * item.peso)) return;
+    setCarrito((prev) => prev.map((c, i) => (i === index ? { ...c, precioEditado: Math.abs(precioKg - catalogo) < 0.01 ? undefined : precioKg } : c)));
+    if (precioKg < catalogo - 0.01) setPromoDesdePeso({ producto: item.producto, pesoKg: item.peso, precioKg });
   };
 
   // Peso rápido (Dispositivos → Báscula): los productos a granel para el buscador.
@@ -3583,7 +3600,8 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                           // producto solo puede tener una línea en el carrito (agregarAlCarrito*
                           // y agregarProductoPesable siempre mezclan por producto.id antes de
                           // insertar una línea nueva), así que `producto.id` ya es único aquí.
-                          key={item.producto.id}
+                          // Una pesada con precio cambiado va en su propia línea: misma id de producto.
+                          key={item.precioEditado != null && item.peso ? `${item.producto.id}-p${index}` : item.producto.id}
                           initial={{ opacity: 0, x: -20 }}
                           animate={{ opacity: 1, x: 0 }}
                           exit={{ opacity: 0, x: -20 }}
@@ -3620,8 +3638,29 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                                 <div className="flex items-center gap-2">
                                   <Scale className="w-4 h-4 text-blue-500" />
                                   <span className={`text-sm font-semibold ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                                    {formatoPeso(item.peso)} × {promoLinea && <span className="line-through opacity-60 mr-1">${precioCatalogo.toLocaleString('es-CO')}</span>}${precioLinea.toLocaleString('es-CO')}/kg
+                                    {formatoPeso(item.peso)} × {(promoLinea || (item.precioEditado != null && item.precioEditado !== precioCatalogo)) && <span className="line-through opacity-60 mr-1">${precioCatalogo.toLocaleString('es-CO')}</span>}${precioLinea.toLocaleString('es-CO')}/kg
                                   </span>
+                                  {puedeCambiarPrecioPeso && (
+                                    editandoTotalPeso?.index === index ? (
+                                      <input
+                                        autoFocus
+                                        inputMode="numeric"
+                                        value={editandoTotalPeso.valor ? Number(editandoTotalPeso.valor).toLocaleString('es-CO') : ''}
+                                        onChange={(e) => setEditandoTotalPeso({ index, valor: e.target.value.replace(/\D/g, '') })}
+                                        onFocus={(e) => e.target.select()}
+                                        onBlur={() => guardarTotalPeso(index)}
+                                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); guardarTotalPeso(index); } if (e.key === 'Escape') setEditandoTotalPeso(null); }}
+                                        title="Total de esta pesada"
+                                        className="w-24 text-sm font-bold bg-transparent border-2 border-amber-500 rounded-lg px-1.5 py-0.5 focus:outline-none"
+                                      />
+                                    ) : (
+                                      <button type="button"
+                                        onClick={() => setEditandoTotalPeso({ index, valor: String(Math.round(precioLinea * (item.peso || 0))) })}
+                                        className="text-xs font-bold text-amber-600 underline">
+                                        Cambiar precio
+                                      </button>
+                                    )
+                                  )}
                                 </div>
                               ) : (
                                 <div className="flex items-center gap-2">
