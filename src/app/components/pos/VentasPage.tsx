@@ -51,7 +51,8 @@ import ModalImprimirFactura from './ModalImprimirFactura';
 import { ModalVistaFactura, type DatosFactura } from '../factura/ModalVistaFactura';
 import { precargarVisorPdf } from '../../lib/pdfVista';
 import { getCached } from '../../lib/cachedLocalStorage';
-import { ModalDevolucionVenta } from './ModalDevolucionVenta';
+import { ModalDevolucionVenta, leerDevoluciones } from './ModalDevolucionVenta';
+import { agruparDevoluciones, marcaDevolucion, textoMarcaDevolucion } from '../../lib/devolucionesVenta';
 import DevolucionesPage from './DevolucionesPage';
 import { useAuth } from '../../contexts/AuthContext';
 import { ModuloPOS } from '../../lib/permissions';
@@ -211,6 +212,24 @@ export default function VentasPage() {
 
     return resultado;
   }, [ventas, filtroFecha, debouncedSearchTerm, ordenVentas, fechaInicioPersonalizada, fechaFinPersonalizada]);
+
+  // Ventas con devolución: se marcan en rojo. Se relee al hacer una o al bajar las del celular.
+  const [versionDevoluciones, setVersionDevoluciones] = useState(0);
+  useEffect(() => {
+    const releer = () => setVersionDevoluciones((n) => n + 1);
+    window.addEventListener('codecpos:devoluciones-sincronizadas', releer);
+    return () => window.removeEventListener('codecpos:devoluciones-sincronizadas', releer);
+  }, []);
+  const gruposDevolucion = useMemo(() => agruparDevoluciones(
+    leerDevoluciones()
+      .filter((d) => !d.estado || d.estado === 'completada')
+      .map((d) => ({ ventaId: d.ventaId, numeroFactura: d.numeroFactura, total: Number(d.totalDevolucion) || 0 })),
+  ), [versionDevoluciones, ventas]);
+  const marcaDe = (venta: Venta) => marcaDevolucion(gruposDevolucion, {
+    ids: [venta.id, (venta as any).supabaseId, (venta as any).localIdNube],
+    numero: venta.numeroFactura || venta.id,
+    total: venta.total,
+  });
 
   // Volver a la página 1 cuando cambia cualquier filtro
   useEffect(() => {
@@ -1121,14 +1140,14 @@ export default function VentasPage() {
                       </td>
                     </tr>
                   ) : ventasFiltradas.length === 0 ? null : (
-                    ventasPaginadas.map((venta, index) => (
+                    ventasPaginadas.map((venta, index) => { const marca = marcaDe(venta); return (
                       <motion.tr
                         key={venta.id}
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -20 }}
                         transition={{ delay: index * 0.05 }}
-                        className={`${darkMode ? 'hover:bg-slate-700/30' : 'hover:bg-slate-50/80'} transition-colors`}
+                        className={`${marca ? (darkMode ? 'bg-red-500/10 hover:bg-red-500/15 border-l-4 border-l-red-500' : 'bg-red-50 hover:bg-red-100/70 border-l-4 border-l-red-500') : (darkMode ? 'hover:bg-slate-700/30' : 'hover:bg-slate-50/80')} transition-colors`}
                       >
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
@@ -1146,6 +1165,11 @@ export default function VentasPage() {
                               <Copy className="w-3 h-3" />
                             </button>
                           </div>
+                          {marca && (
+                            <span className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${darkMode ? 'bg-red-500/20 text-red-300' : 'bg-red-100 text-red-700'}`}>
+                              <RotateCcw className="w-3 h-3" /> {textoMarcaDevolucion(marca)}
+                            </span>
+                          )}
                         </td>
                         <td className="px-6 py-4">
                           <div className={darkMode ? 'text-slate-300' : 'text-slate-600'}>
@@ -1188,7 +1212,7 @@ export default function VentasPage() {
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <span className={`font-bold text-lg ${darkMode ? 'text-white' : 'text-slate-900'}`}>{formatCurrency(venta.total)}</span>
+                          <span className={`font-bold text-lg ${marca ? (darkMode ? 'text-red-300' : 'text-red-600') : (darkMode ? 'text-white' : 'text-slate-900')} ${marca?.tipo === 'total' ? 'line-through' : ''}`}>{formatCurrency(venta.total)}</span>
                         </td>
                         <td className="px-6 py-4 text-center">
                           {venta.sincronizado ? (
@@ -1241,7 +1265,7 @@ export default function VentasPage() {
                           </div>
                         </td>
                       </motion.tr>
-                    ))
+                    ); })
                   )}
                 </AnimatePresence>
               </tbody>
@@ -1327,7 +1351,7 @@ export default function VentasPage() {
         <ModalDevolucionVenta
           venta={ventaParaDevolver}
           onClose={() => setVentaParaDevolver(null)}
-          onHecho={() => cargarVentas(0, true)}
+          onHecho={() => { setVersionDevoluciones((n) => n + 1); cargarVentas(0, true); }}
         />
       )}
 

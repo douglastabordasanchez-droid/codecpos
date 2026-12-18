@@ -19,6 +19,7 @@ import { numeroVisibleVenta } from '../../app/lib/numeracionCaja';
 import { traerTodo } from '../lib/nubeConsultas';
 import { ventaSinPropina } from '../../app/lib/propinas';
 import { etiquetaOrigenVenta } from '../../app/lib/origenVenta';
+import { agruparDevoluciones, marcaDevolucion, textoMarcaDevolucion, type DevolucionesPorVenta } from '../../app/lib/devolucionesVenta';
 import { EmpleadoSelector, ResumenEmpleados, useEmpleadosNube } from '../components/EmpleadoFiltro';
 import { FILTRO_TIENDA_PRINCIPAL, claveEmpleado, completarConEmpleados, empleadoEnTienda, filtrarPorEmpleado, resumirPorEmpleado } from '../lib/ventasPorEmpleado';
 
@@ -73,6 +74,7 @@ export default function VentasPage() {
   const [pagosSinVenta, setPagosSinVenta] = useState<PagoSinVenta[]>([]);
   const [eliminandoPago, setEliminandoPago] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
+  const [devoluciones, setDevoluciones] = useState<DevolucionesPorVenta>(() => agruparDevoluciones([]));
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [compartiendoId, setCompartiendoId] = useState<string | null>(null);
   const [viendo, setViendo] = useState<VentaFila | null>(null);
@@ -127,6 +129,17 @@ export default function VentasPage() {
       setErrorCarga('No se pudieron cargar las ventas. Cierra sesión y vuelve a entrar.');
       setCargando(false);
     });
+    // Devoluciones del periodo, para marcar en rojo las ventas devueltas. Si falla, la lista sale igual.
+    traerTodo<{ venta_id: string | null; numero_factura: string | null; total_devolucion: number }>((a, b) => client
+      .from('devoluciones')
+      .select('venta_id, numero_factura, total_devolucion')
+      .eq('cliente_id', empleado.cliente_id)
+      .gte('created_at', desde)
+      .order('created_at')
+      .range(a, b)).then((data) => {
+      if (cancelado) return;
+      setDevoluciones(agruparDevoluciones(data.map((d) => ({ ventaId: d.venta_id, numeroFactura: d.numero_factura, total: Number(d.total_devolucion) || 0 }))));
+    }, (error) => console.warn('[ventas] Sin devoluciones para marcar:', error));
     return () => { cancelado = true; };
   }, [empleado?.cliente_id, tiendaEfectiva, periodo]);
 
@@ -293,19 +306,24 @@ export default function VentasPage() {
         {!cargando && !errorCarga && filtradas.length === 0 && pagosSinVenta.length === 0 && (
           <p className="text-slate-500 text-sm text-center py-8">Sin ventas registradas</p>
         )}
-        {filtradas.slice(0, MOSTRAR).map((v, i) => (
+        {filtradas.slice(0, MOSTRAR).map((v, i) => { const marca = marcaDevolucion(devoluciones, { ids: [v.id], numero: numeroVisibleVenta(v), total: Number(v.total) || 0 }); return (
           <motion.div
             key={v.id}
             custom={i}
             initial="hidden"
             animate="show"
             variants={fadeUp}
-            className="bg-slate-900/70 backdrop-blur border border-slate-800 rounded-xl p-3"
+            className={`backdrop-blur rounded-xl p-3 ${marca ? 'bg-red-500/10 border border-red-500/50 border-l-4 border-l-red-500' : 'bg-slate-900/70 border border-slate-800'}`}
           >
             <div className="flex items-center justify-between mb-1">
               <p className="text-white font-bold text-sm">{numeroVisibleVenta(v)}</p>
-              <span className="text-white font-black text-sm">${Number(v.total).toLocaleString('es-CO')}</span>
+              <span className={`font-black text-sm ${marca ? 'text-red-400' : 'text-white'} ${marca?.tipo === 'total' ? 'line-through' : ''}`}>${Number(v.total).toLocaleString('es-CO')}</span>
             </div>
+            {marca && (
+              <p className="inline-flex items-center gap-1 mb-1 text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-red-500/20 text-red-400">
+                <RotateCcw className="w-3 h-3" /> {textoMarcaDevolucion(marca)}
+              </p>
+            )}
             <p className="text-slate-500 text-xs mb-2">
               {new Date(v.created_at).toLocaleString('es-CO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </p>
@@ -350,7 +368,7 @@ export default function VentasPage() {
               </div>
             </div>
           </motion.div>
-        ))}
+        ); })}
         {filtradas.length > MOSTRAR && (
           <p className="text-slate-500 text-xs text-center py-3">
             Se muestran las {MOSTRAR} más recientes de {filtradas.length}. Los totales de arriba incluyen todas.
