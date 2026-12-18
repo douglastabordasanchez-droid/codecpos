@@ -179,7 +179,16 @@ export function decidirTipoDocumentoDian(
   numeracionesActivas?: TipoDocumentoResolucion[],
 ): TipoDocumentoFactura {
   const identificado = !!adquirente.numeroDocumento?.trim() && adquirente.numeroDocumento.trim() !== NUMERO_DOCUMENTO_CONSUMIDOR_FINAL;
-  if (identificado) return 'factura';
+  if (identificado) {
+    // Sin numeración de factura pero con la del POS: sale el tiquete POS
+    // electrónico con los datos del comprador (van en AccountingCustomerParty y
+    // en InformacionBeneficiosComprador), en vez de quedarse sin emitir.
+    // Manantiales, 2026-12-18: solo tiene numeración POS.
+    if (numeracionesActivas && !numeracionesActivas.includes('factura') && numeracionesActivas.includes('documento_equivalente')) {
+      return 'documento_equivalente';
+    }
+    return 'factura';
+  }
   if (numeracionesActivas && !numeracionesActivas.includes('documento_equivalente') && numeracionesActivas.includes('factura')) {
     return 'factura';
   }

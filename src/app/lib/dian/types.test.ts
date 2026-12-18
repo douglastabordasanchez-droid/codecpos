@@ -66,6 +66,14 @@ describe('decidirTipoDocumentoDian — Resolución 000165: factura si el comprad
     expect(decidirTipoDocumentoDian({ numeroDocumento: '   ' })).toBe('documento_equivalente');
   });
 
+  it('comprador identificado sin numeración de factura pero con la POS → tiquete POS con sus datos', () => {
+    expect(decidirTipoDocumentoDian({ numeroDocumento: '900123456' }, ['documento_equivalente', 'nota_credito'])).toBe('documento_equivalente');
+  });
+
+  it('comprador identificado con las dos numeraciones → factura', () => {
+    expect(decidirTipoDocumentoDian({ numeroDocumento: '900123456' }, ['factura', 'documento_equivalente'])).toBe('factura');
+  });
+
   it('consumidor final sin numeración POS pero con la de factura → factura', () => {
     expect(decidirTipoDocumentoDian({ numeroDocumento: NUMERO_DOCUMENTO_CONSUMIDOR_FINAL }, ['factura'])).toBe('factura');
   });
