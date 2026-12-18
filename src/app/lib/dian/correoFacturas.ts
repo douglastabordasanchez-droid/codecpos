@@ -81,12 +81,17 @@ const aBase64 = async (blob: Blob) => {
 export async function enviarFacturaPorCorreoNegocio(factura: FacturaElectronicaDian, destino: string): Promise<{ enviadosHoy: number }> {
   const paquete = await prepararPaqueteEntrega(factura);
   const negocio = factura.emisor.nombreComercial || factura.emisor.nombreORazonSocial || '';
+  const esTiquete = factura.tipoDocumento === 'documento_equivalente';
   const texto = [
     `Señores ${factura.adquirente.nombreORazonSocial}:`,
     '',
-    `Adjuntamos la factura electrónica de venta ${factura.numeroFactura} por $${Math.round(factura.total).toLocaleString('es-CO')}.`,
-    'El archivo ZIP contiene la factura con la validación de la DIAN (XML) y su representación gráfica (PDF).',
-    factura.cufe ? `\nCUFE: ${factura.cufe}` : '',
+    esTiquete
+      ? `Adjuntamos el tiquete POS electrónico ${factura.numeroFactura} por $${Math.round(factura.total).toLocaleString('es-CO')}.`
+      : `Adjuntamos la factura electrónica de venta ${factura.numeroFactura} por $${Math.round(factura.total).toLocaleString('es-CO')}.`,
+    esTiquete
+      ? 'El archivo ZIP contiene el tiquete validado por la DIAN (XML) y su representación gráfica (PDF).'
+      : 'El archivo ZIP contiene la factura con la validación de la DIAN (XML) y su representación gráfica (PDF).',
+    factura.cufe ? `\n${esTiquete ? 'CUDE' : 'CUFE'}: ${factura.cufe}` : '',
     '',
     'Gracias por su compra.',
     negocio,
@@ -96,7 +101,9 @@ export async function enviarFacturaPorCorreoNegocio(factura: FacturaElectronicaD
     facturaId: factura.id,
     destino,
     // Asunto con el formato de la DIAN: Evento;Número;NIT emisor;Emisor;Número;Código;Línea de negocio.
-    asunto: `Factura Electrónica;${factura.numeroFactura};${factura.emisor.nit};${negocio};${factura.numeroFactura};01;`,
+    asunto: esTiquete
+      ? `Documento Equivalente POS;${factura.numeroFactura};${factura.emisor.nit};${negocio};${factura.numeroFactura};20;`
+      : `Factura Electrónica;${factura.numeroFactura};${factura.emisor.nit};${negocio};${factura.numeroFactura};01;`,
     texto,
     adjuntos: [
       { nombre: paquete.nombre, base64: await aBase64(paquete.archivo), tipo: 'application/zip' },

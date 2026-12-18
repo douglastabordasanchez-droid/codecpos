@@ -51,8 +51,8 @@ export interface PaqueteEntrega {
 
 export async function prepararPaqueteEntrega(factura: FacturaElectronicaDian): Promise<PaqueteEntrega> {
   if (factura.estado !== 'accepted') throw new Error('Solo se entrega al cliente una factura aprobada por la DIAN');
-  if (factura.tipoDocumento !== 'factura') throw new Error('El contenedor para el cliente aplica a facturas electrónicas; para el documento POS entrega el PDF');
   if (!factura.xml || !factura.cufe) throw new Error('Esta factura no tiene guardados su XML firmado o su CUFE');
+  if (factura.tipoDocumento === 'documento_equivalente') return paqueteTiquetePos(factura);
 
   const xmlApplicationResponse = await obtenerApplicationResponse(factura);
   const ahora = new Date();
@@ -80,6 +80,32 @@ export async function prepararPaqueteEntrega(factura: FacturaElectronicaDian): P
   return {
     archivo: new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
     nombre: nombres.zip,
+    pdf,
+    nombrePdf: `${factura.numeroFactura}.pdf`,
+  };
+}
+
+/**
+ * Tiquete POS electrónico (documento equivalente): el contenedor firmado
+ * (AttachedDocument) es de la factura de venta. Al comprador se le entrega el
+ * tiquete tal como lo validó la DIAN (XML firmado), la validación de la DIAN
+ * si está guardada, y el PDF con el CUDE y el QR.
+ * Manantiales, 2026-12-18: el correo del MANA2 fallaba con el error del contenedor.
+ */
+async function paqueteTiquetePos(factura: FacturaElectronicaDian): Promise<PaqueteEntrega> {
+  const pdf = await pdfDeFactura(factura);
+  const archivos: Record<string, Uint8Array> = {
+    [`${factura.numeroFactura}.xml`]: new TextEncoder().encode(factura.xml!),
+    [`${factura.numeroFactura}.pdf`]: new Uint8Array(await pdf.arrayBuffer()),
+  };
+  const validacion = factura.respuestaDian?.XmlBase64Bytes;
+  if (typeof validacion === 'string' && validacion) {
+    archivos[`${factura.numeroFactura}-validacion-DIAN.xml`] = new TextEncoder().encode(deBase64Utf8(validacion));
+  }
+  const zip = zipSync(archivos);
+  return {
+    archivo: new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
+    nombre: `${factura.numeroFactura}.zip`,
     pdf,
     nombrePdf: `${factura.numeroFactura}.pdf`,
   };
