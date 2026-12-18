@@ -10,6 +10,7 @@ import { costoPorUnidadDeVenta } from './costoGranel';
 import { diaLocal } from './diaLocal';
 import { ModuloPOS, esModuloPermitidoLicenciaDesarrollador } from './permissions';
 import { seVendeSinStock } from '../../pwa/lib/ventasPorArea';
+import { productoDeInventario } from './presentaciones';
 import { marcarCambioRecetario, anotarIngredienteEliminado } from './recetarioLocal';
 
 /**
@@ -1094,12 +1095,16 @@ class ElectronStoreService {
       if (!productosStr) return;
 
       const productos = JSON.parse(productosStr);
-      const producto = productos.find((p: any) => p.id === productoId);
+      const encontrado = productos.find((p: any) => p.id === productoId);
+      // Paca devuelta: vuelven al producto base las unidades que traía (0183).
+      const { producto, factor } = encontrado ? productoDeInventario(encontrado, productos) : { producto: undefined, factor: 1 };
 
       if (producto) {
-        producto.stock = (Number(producto.stock) || 0) + (Number(cantidadDevuelta) || 0);
+        producto.stock = (Number(producto.stock) || 0) + (Number(cantidadDevuelta) || 0) * factor;
+        this._productosLSCacheRaw = null;
+        this._productosLSCacheParsed = null;
         localStorage.setItem('pos-productos', JSON.stringify(productos));
-        storeEvents.emit('inventario:actualizado', { productoId, nuevoStock: producto.stock });
+        storeEvents.emit('inventario:actualizado', { productoId: producto.id, nuevoStock: producto.stock });
       }
     } catch (error) {
       console.error('Error devolviendo producto al inventario:', error);
@@ -1531,6 +1536,30 @@ class ElectronStoreService {
 
       const producto = mapProductos.get(String(item.id));
       if (esServicioSinStock(producto)) continue;
+
+      // Paca, sixpack o caja: no lleva inventario propio, descuenta del producto base (0183).
+      if (producto) {
+        const { producto: base, factor } = productoDeInventario(producto, mapProductos.values());
+        if (base !== producto) {
+          const unidades = cantidadVenta * factor;
+          base.stock = Math.max(0, (Number(base.stock) || 0) - unidades);
+          movimientos.push({
+            id: `MOV-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            fecha: new Date().toISOString(),
+            tipo: 'venta_presentacion',
+            productoId: base.id,
+            productoNombre: base.nombre,
+            presentacionId: producto.id,
+            presentacionNombre: producto.nombre,
+            cantidad: unidades,
+            unidad: base.unidad || 'und',
+          });
+          storeEvents.emit('inventario:actualizado', { productoId: base.id, nuevoStock: base.stock });
+          if (base.stock <= (base.stockMinimo || 5)) storeEvents.emit('alerta:stock-bajo', base);
+          continue;
+        }
+      }
+
       const tipoInventario = (item.productoTipo || producto?.tipoInventario || 'directo') as 'directo' | 'receta';
       const recipeId = String(item.recipeId || producto?.recipeId || '');
 
@@ -1800,9 +1829,47 @@ class ElectronStoreService {
     const consumoIngredientes = new Map<string, number>();
     const faltantes: InventoryValidationResult['faltantes'] = [];
 
+    // Paca y unidades del mismo producto en el carrito: todo sale del producto base (0183).
+    const consumoBase = new Map<string, number>();
+    const presentaciones = new Map<string, { base: any; factor: number }>();
+    for (const item of items) {
+      const p = mapProductos.get(String(item.id));
+      if (!p) continue;
+      const r = productoDeInventario(p, mapProductos.values());
+      if (r.producto === p) continue;
+      presentaciones.set(String(item.id), { base: r.producto, factor: r.factor });
+      const idBase = String(r.producto.id);
+      consumoBase.set(idBase, (consumoBase.get(idBase) || 0) + (Number(item.cantidad) || 0) * r.factor);
+    }
+    if (consumoBase.size > 0) {
+      for (const item of items) {
+        const id = String(item.id);
+        if (consumoBase.has(id)) consumoBase.set(id, (consumoBase.get(id) || 0) + (Number(item.cantidad) || 0));
+      }
+    }
+
     for (const item of items) {
       const cantidadVenta = Number(item.cantidad) || 0;
       if (cantidadVenta <= 0) continue;
+
+      const presentacion = presentaciones.get(String(item.id));
+      if (presentacion) {
+        const base = presentacion.base;
+        if (permiteVenderSinStock(base)) continue;
+        const requerido = consumoBase.get(String(base.id)) || 0;
+        const disponible = Number(base.stock) || 0;
+        if (disponible < requerido && !faltantes.some((f) => f.id === String(base.id))) {
+          faltantes.push({
+            tipo: 'producto',
+            id: String(base.id),
+            nombre: base.nombre || item.nombre,
+            requerido,
+            disponible,
+            unidad: base.unidad || 'und',
+          });
+        }
+        continue;
+      }
 
       if (Array.isArray(item.comboComponents) && item.comboComponents.length > 0) {
         for (const comp of item.comboComponents) {
@@ -1861,12 +1928,14 @@ class ElectronStoreService {
         // Solo verificar stock si el producto está registrado en inventario local
         if (producto !== undefined) {
           const disponible = Number(producto.stock) || 0;
-          if (disponible < cantidadVenta) {
+          // Si también va su paca en el carrito, cuenta lo que se lleva entre las dos.
+          const requeridoTotal = consumoBase.get(String(producto.id)) ?? cantidadVenta;
+          if (disponible < requeridoTotal && !faltantes.some((f) => f.id === String(producto.id))) {
             faltantes.push({
               tipo: 'producto',
               id: String(item.id),
               nombre: producto.nombre || item.nombre,
-              requerido: cantidadVenta,
+              requerido: requeridoTotal,
               disponible,
               unidad: producto.unidad || 'und',
             });

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { esPresentacion, stockDePresentacion } from '../../lib/presentaciones';
 import { marcarCambioLocalMesa } from '../../lib/cambiosMesaLocal';
 import { productoEnSede, inventarioUniversalGuardado } from '../../lib/inventarioSede';
 import { getTiendaActivaId } from '../../lib/multitiendaService';
@@ -1428,7 +1429,11 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
         // Inventario independiente (0153): en cada sede solo sus productos.
         const sedeActiva = getTiendaActivaId();
         const universal = inventarioUniversalGuardado();
-        setProductos([...productosConModificadores.filter((p: any) => productoEnSede(p.sedeDuena, sedeActiva, universal)), ...combos]);
+        // Paca, sixpack o caja (0183): sus existencias son las del producto base ÷ sus unidades.
+        const conPresentaciones = productosConModificadores.map((p: any) => (esPresentacion(p)
+          ? { ...p, stock: stockDePresentacion(p, productosConModificadores) }
+          : p));
+        setProductos([...conPresentaciones.filter((p: any) => productoEnSede(p.sedeDuena, sedeActiva, universal)), ...combos]);
       } else {
         // Inventario vacío por defecto
         const combos = (await electronStore.obtenerCombosOnces()).map((c: any) => ({

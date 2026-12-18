@@ -72,12 +72,29 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
       return;
     }
     const codigoNuevo = String(formData.codigo).trim();
+    const codigoBase = String((formData as any).presentacionDeCodigo || '').trim();
+    const unidadesPaca = Number((formData as any).presentacionUnidades) || 0;
+    if (codigoBase || unidadesPaca) {
+      if (!codigoBase || unidadesPaca <= 0) {
+        toast.error('Escribe el código del producto que trae la paca y cuántas unidades trae');
+        return;
+      }
+      if (codigoBase.toLowerCase() === codigoNuevo.toLowerCase()) {
+        toast.error('La paca necesita un código distinto al del producto que trae');
+        return;
+      }
+    }
 
     try {
       // Actualizar en localStorage
       const productosLocal = localStorage.getItem('pos-productos');
       if (productosLocal) {
         const productos = JSON.parse(productosLocal);
+        // Paca o caja (0183): el producto que trae tiene que existir en la caja.
+        if (codigoBase && !productos.some((p: Producto) => p.id !== formData.id && (p as any).activo !== false && String(p.codigo || '').trim() === codigoBase)) {
+          toast.error(`No hay un producto activo con el código ${codigoBase}`);
+          return;
+        }
         // El código identifica el producto en la caja, el lector y la báscula: no puede repetirse.
         const otro = productos.find((p: Producto) => p.id !== formData.id && String(p.codigo || '').trim().toLowerCase() === codigoNuevo.toLowerCase());
         if (otro) {
@@ -392,6 +409,33 @@ export function EditProductModal({ darkMode, isOpen, product, onClose, onProduct
                     <span className="block font-normal opacity-70">Al ponerlo en la báscula la caja calcula el valor. El stock va en kilos.</span>
                   </span>
                 </label>
+              </div>}
+
+              {/* Paca, sixpack o caja de otro producto (0183): descuenta del producto base. */}
+              {!porPeso && <div className="col-span-2">
+                <label className={`block mb-2 font-semibold text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                  Paca o caja de otro producto <span className="font-normal opacity-70">(opcional: ej. paca de 6 leches)</span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    value={(formData as any).presentacionDeCodigo || ''}
+                    onChange={(e) => handleChange('presentacionDeCodigo' as keyof Producto, e.target.value || undefined)}
+                    placeholder="Código del producto que trae"
+                    className={`rounded-xl font-mono ${darkMode ? 'bg-slate-800 border-slate-600 text-white' : 'bg-white'}`}
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={(formData as any).presentacionUnidades ?? ''}
+                    onChange={(e) => handleChange('presentacionUnidades' as keyof Producto, e.target.value ? Number(e.target.value) : undefined)}
+                    placeholder="Unidades que trae (6)"
+                    className={`rounded-xl ${darkMode ? 'bg-slate-800 border-slate-600 text-white' : 'bg-white'}`}
+                  />
+                </div>
+                <p className={`mt-1 text-xs ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                  Al venderla se descuentan esas unidades del producto que trae, y sus existencias salen de las de ese producto. Déjalo vacío si es un producto normal.
+                </p>
               </div>}
 
               {/* Checkbox IVA */}

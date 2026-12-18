@@ -14,6 +14,7 @@
  *  · Recibe lo que mandan otros módulos (Veterinaria) por CLAVE_CARRITO_TRANSFERIDO,
  *    como Electron hace con `codecpos_carrito_transferido`.
  */
+import { esPresentacion, stockDePresentacion } from '../../app/lib/presentaciones';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCodigoSinEnter } from '../../app/hooks/useCodigoSinEnter';
 import { AvisoPagoPorRegistrar } from '../components/AvisoPagoPorRegistrar';
@@ -76,6 +77,9 @@ interface ProductoFila {
   tipo_producto?: string | null;
   /** Kilos del bulto cerrado (granel). */
   peso_bulto_kg?: number | null;
+  /** Paca, sixpack o caja: código del producto base y unidades que trae (0183). */
+  presentacion_de_codigo?: string | null;
+  presentacion_unidades?: number | null;
   /** Tarifa de IVA del producto (19, 5 o 0). */
   iva?: number | null;
   /** Tarifa con la que se vende según el IVA del negocio (configIva.ts); precio_venta ya la incluye. */
@@ -241,7 +245,7 @@ export default function VenderPage() {
     const [data, configIva, universal] = await Promise.all([
       traerTodo<ProductoFila>((desde, hasta) => client!
         .from('productos')
-        .select('id, nombre, categoria, precio_venta, stock, codigo_barras, foto_url, talla, color, tipo_producto, iva, peso_bulto_kg, tienda_id')
+        .select('id, nombre, categoria, precio_venta, stock, codigo_barras, foto_url, talla, color, tipo_producto, iva, peso_bulto_kg, tienda_id, presentacion_de_codigo, presentacion_unidades')
         .eq('cliente_id', empleado.cliente_id)
         .eq('activo', true)
         .order('nombre')
@@ -274,6 +278,11 @@ export default function VenderPage() {
       const stockPorProducto = new Map((stockTienda || []).map((s: any) => [s.producto_id, Number(s.cantidad) || 0]));
       filas = filas.map((p) => ({ ...p, stock: stockPorProducto.get(p.id) ?? 0 }));
     }
+
+    // Paca, sixpack o caja (0183): sus existencias son las del producto base ÷ sus unidades.
+    // Al venderla, la nube descuenta del base (descontar_stock_producto).
+    const conCodigo = filas.map((p) => ({ ...p, presentacionDeCodigo: p.presentacion_de_codigo, presentacionUnidades: p.presentacion_unidades }));
+    filas = conCodigo.map((p) => (esPresentacion(p) ? { ...p, stock: stockDePresentacion(p, conCodigo) } : p));
 
     setProductos(filas);
     setCargando(false);

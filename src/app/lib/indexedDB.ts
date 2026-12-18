@@ -94,6 +94,10 @@ export interface Producto {
   componentesCombo?: Array<{ productoId: string; nombre: string; cantidad: number }>;
   unidadesPorBolsa?: number;
   ventaPorUnidad?: boolean;
+  /** Paca, sixpack o caja: código del producto base del que descuenta (0183). */
+  presentacionDeCodigo?: string;
+  /** Cuántas unidades del base trae (6 en la paca de leche). */
+  presentacionUnidades?: number;
   lote?: string;
   /** Hasta 6 fotos — `imagenUrl` sigue siendo la portada (primera foto). */
   fotosUrls?: string[];

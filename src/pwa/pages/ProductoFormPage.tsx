@@ -36,6 +36,10 @@ interface FormState {
   marca: string;
   /** Servicio (baño, consulta, instalación): se factura sin stock y no lleva inventario. */
   servicio: boolean;
+  /** Paca, sixpack o caja de otro producto (0183): descuenta del producto base. */
+  esPresentacion: boolean;
+  presentacion_de_codigo: string;
+  presentacion_unidades: string;
 }
 
 /** Datos extra que la nube guarda por producto y su etiqueta. */
@@ -48,6 +52,7 @@ const ATRIBUTOS_GUARDABLES: Array<{ clave: 'talla' | 'color' | 'marca'; etiqueta
 const VACIO: FormState = {
   nombre: '', codigo_barras: '', categoria: '', precio_venta: '', costo: '',
   stock: '', stock_minimo: '', unidad: 'unidad', iva: '0', fotos: [], talla: '', color: '', marca: '', servicio: false,
+  esPresentacion: false, presentacion_de_codigo: '', presentacion_unidades: '',
 };
 
 function createImage(url: string): Promise<HTMLImageElement> {
@@ -191,6 +196,9 @@ export default function ProductoFormPage() {
             talla: data.talla || '',
             color: data.color || '',
             marca: data.marca || '',
+            esPresentacion: !!data.presentacion_de_codigo && Number(data.presentacion_unidades) > 0,
+            presentacion_de_codigo: data.presentacion_de_codigo || '',
+            presentacion_unidades: data.presentacion_unidades ? String(data.presentacion_unidades) : '',
           });
         }
         setCargando(false);
@@ -321,6 +329,24 @@ export default function ProductoFormPage() {
       toast.error('El nombre es obligatorio');
       return;
     }
+    const codigoBase = form.presentacion_de_codigo.trim();
+    const unidadesPaca = Number(form.presentacion_unidades);
+    if (form.esPresentacion) {
+      if (!codigoBase || !(unidadesPaca > 0)) {
+        toast.error('Escribe el código del producto que trae la paca y cuántas unidades trae');
+        return;
+      }
+      if (codigoBase === form.codigo_barras.trim()) {
+        toast.error('La paca necesita un código distinto al del producto que trae');
+        return;
+      }
+      const { data: base } = await getSupabaseClient()!.from('productos').select('id')
+        .eq('cliente_id', empleado.cliente_id).eq('codigo_barras', codigoBase).eq('activo', true).limit(1);
+      if (!base || base.length === 0) {
+        toast.error(`No hay un producto activo con el código ${codigoBase}`);
+        return;
+      }
+    }
 
     setGuardando(true);
     const client = getSupabaseClient()!;
@@ -341,10 +367,12 @@ export default function ProductoFormPage() {
       updated_by: empleado.id,
       // Solo se toca el tipo si es o deja de ser servicio: así no se pierde «granel» ni lo que venga de Electron.
       ...(form.servicio ? { tipo_producto: 'servicio' } : eraServicio.current ? { tipo_producto: 'fisico' } : {}),
+      presentacion_de_codigo: form.esPresentacion ? codigoBase : null,
+      presentacion_unidades: form.esPresentacion ? unidadesPaca : null,
     };
 
-    // Un servicio no lleva inventario: su stock no se toca.
-    const stockNuevo = form.servicio ? stockAlAbrir.current : Number(form.stock) || 0;
+    // Un servicio o una paca no llevan inventario propio: su stock no se toca.
+    const stockNuevo = form.servicio || form.esPresentacion ? stockAlAbrir.current : Number(form.stock) || 0;
     // Producto nuevo: nace con su stock en la principal; en otra sede nace en 0 y se le carga a ella.
     const { data: guardado, error } = esNuevo
       ? await client.from('productos').insert({
@@ -374,7 +402,7 @@ export default function ProductoFormPage() {
       }
     }
     const aumento = esNuevo ? stockNuevo : stockNuevo - stockAlAbrir.current;
-    if (aumento > 0 && !form.servicio) {
+    if (aumento > 0 && !form.servicio && !form.esPresentacion) {
       registrarEntradas([{
         productoRef: guardado?.id, codigo: payload.codigo_barras || undefined, producto: payload.nombre, cantidad: aumento,
         costo: payload.costo || undefined, unidad: form.unidad || undefined,
@@ -526,7 +554,37 @@ export default function ProductoFormPage() {
           />
         </label>
 
-        {!form.servicio && <div className="grid grid-cols-2 gap-3">
+        {!form.servicio && (
+          <div className="bg-slate-900/70 border border-slate-800 rounded-xl px-4 py-3 space-y-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span>
+                <span className="block text-white text-sm font-semibold">Es una paca o caja de otro producto</span>
+                <span className="block text-slate-500 text-xs">Ej. paca de 6 leches: al venderla se descuentan 6 unidades del producto que trae.</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={form.esPresentacion}
+                onChange={(e) => setForm({ ...form, esPresentacion: e.target.checked })}
+                className="h-5 w-5 accent-amber-500 shrink-0"
+              />
+            </label>
+            {form.esPresentacion && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-slate-400 text-xs">Código del producto que trae</Label>
+                  <Input value={form.presentacion_de_codigo} onChange={(e) => setForm({ ...form, presentacion_de_codigo: e.target.value })} placeholder="Código de la unidad" className="h-12 bg-slate-900/70 border-slate-800 text-white font-mono" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-slate-400 text-xs">Unidades que trae</Label>
+                  <Input type="number" inputMode="numeric" value={form.presentacion_unidades} onChange={(e) => setForm({ ...form, presentacion_unidades: e.target.value })} placeholder="6" className="h-12 bg-slate-900/70 border-slate-800 text-white" />
+                </div>
+                <p className="col-span-2 text-slate-500 text-xs">Las existencias de la paca salen de las del producto que trae. Carga el inventario en ese producto, por unidades.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!form.servicio && !form.esPresentacion && <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label className="text-slate-400 text-xs">{enOtraSede ? `Stock en ${getSucursalActiva()?.nombre || 'esta sede'}` : 'Stock'}</Label>
             <Input type="number" inputMode="numeric" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="h-12 bg-slate-900/70 border-slate-800 text-white" />

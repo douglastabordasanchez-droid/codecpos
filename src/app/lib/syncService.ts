@@ -404,6 +404,8 @@ function construirEntradaLocalStorage(producto: Producto, existente: any | undef
     componentesCombo: producto.componentesCombo,
     unidadesPorBolsa: producto.unidadesPorBolsa,
     ventaPorUnidad: producto.ventaPorUnidad,
+    presentacionDeCodigo: producto.presentacionDeCodigo,
+    presentacionUnidades: producto.presentacionUnidades,
     lote: producto.lote,
     // Sin estos, al subir el producto se perdía el granel (Veterinaria) y,
     // sin el id de la nube, se creaba una fila duplicada.
@@ -491,6 +493,7 @@ function firmaProductoLocal(p: any): string {
         p.tipoProducto, p.esBulto, p.pesoBultoKg, p.precioPorKilo, p.rendimientoRaciones, p.especie, p.requiereReceta,
         // Al final y solo si aplica: no cambia la firma de los demás productos.
         ...(p.tipoProducto === 'granel' && p.unidad === 'libra' ? ['libra'] : []),
+        ...(p.presentacionDeCodigo ? ['presentacion', p.presentacionDeCodigo, p.presentacionUnidades] : []),
       ]);
 }
 
@@ -920,6 +923,8 @@ class SyncService {
         componentesCombo: remote.componentes_combo || local.componentesCombo,
         unidadesPorBolsa: remote.unidades_por_bolsa ?? local.unidadesPorBolsa,
         ventaPorUnidad: remote.venta_por_unidad ?? local.ventaPorUnidad,
+        presentacionDeCodigo: remote.presentacion_de_codigo !== undefined ? (remote.presentacion_de_codigo || undefined) : local.presentacionDeCodigo,
+        presentacionUnidades: remote.presentacion_unidades !== undefined ? (Number(remote.presentacion_unidades) || undefined) : local.presentacionUnidades,
         lote: remote.lote || local.lote,
         tipoProducto: remote.tipo_producto || local.tipoProducto,
         esBulto: remote.es_bulto ?? local.esBulto,
@@ -984,6 +989,8 @@ class SyncService {
         componentesCombo: remote.componentes_combo || undefined,
         unidadesPorBolsa: remote.unidades_por_bolsa ?? undefined,
         ventaPorUnidad: remote.venta_por_unidad ?? undefined,
+        presentacionDeCodigo: remote.presentacion_de_codigo || undefined,
+        presentacionUnidades: Number(remote.presentacion_unidades) || undefined,
         lote: remote.lote || undefined,
         tipoProducto: remote.tipo_producto || undefined,
         esBulto: remote.es_bulto || undefined,
@@ -1588,6 +1595,8 @@ class SyncService {
       componentes_combo: p.componentesCombo || null,
       unidades_por_bolsa: p.unidadesPorBolsa ?? null,
       venta_por_unidad: p.ventaPorUnidad !== false,
+      presentacion_de_codigo: p.presentacionDeCodigo?.trim() || null,
+      presentacion_unidades: Number(p.presentacionUnidades) > 0 ? Number(p.presentacionUnidades) : null,
       lote: p.lote || null,
       tipo_producto: p.tipoProducto || null,
       // Cómo escribe el precio el negocio (por libra o por kilo). Solo al actualizar: el lote de nuevos lleva columnas iguales.
