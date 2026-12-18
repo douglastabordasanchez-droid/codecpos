@@ -71,3 +71,22 @@ describe('promo en la ventana del peso', () => {
     expect(totalConPromo(3, 10000, promo)).toBe(24000);
   });
 });
+
+describe('escalas del mismo producto', () => {
+  // Pollo a $5.500 la libra; desde 2 lb a $5.000; desde 4 lb a $4.500.
+  const escalas = [
+    base({ id: 'E2', productos: ['pollo'], cantidadMinima: 2, valorDescuento: 10000 }),
+    base({ id: 'E4', productos: ['pollo'], cantidadMinima: 4, valorDescuento: 18000 }),
+  ];
+  it('menos de 2 libras paga el precio normal', () => {
+    expect(promoParaProducto('pollo', 1.5, 5500, escalas, hoy)).toBeNull();
+  });
+  it('de 2 a menos de 4 libras, cada una a 5.000', () => {
+    expect(promoParaProducto('pollo', 2, 5500, escalas, hoy)?.precioUnitario).toBe(5000);
+    expect(promoParaProducto('pollo', 3.5, 5500, escalas, hoy)?.precioUnitario).toBe(5000);
+  });
+  it('desde 4 libras, cada una a 4.500', () => {
+    expect(promoParaProducto('pollo', 4, 5500, escalas, hoy)?.precioUnitario).toBe(4500);
+    expect(promoParaProducto('pollo', 6, 5500, escalas, hoy)?.promocionId).toBe('E4');
+  });
+});
