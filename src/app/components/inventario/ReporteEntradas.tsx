@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, FileSpreadsheet, FileText, Loader2, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { listarEntradas, NOMBRE_ORIGEN, type EntradaInventario, type OrigenEntrada } from '../../lib/entradasInventario';
+import { extremosEntradas, listarEntradas, NOMBRE_ORIGEN, type EntradaInventario, type OrigenEntrada } from '../../lib/entradasInventario';
 
 interface Props {
   oscuro: boolean;
@@ -35,6 +35,13 @@ export function ReporteEntradas({ oscuro, clienteId, tiendaId, nombreTienda = (i
   const [soloEsteEquipo, setSoloEsteEquipo] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [recarga, setRecarga] = useState(0);
+  const [extremos, setExtremos] = useState<{ primera: string; ultima: string } | null>(null);
+
+  useEffect(() => {
+    let vigente = true;
+    extremosEntradas({ clienteId, tiendaId }).then((r) => { if (vigente) setExtremos(r); }, () => undefined);
+    return () => { vigente = false; };
+  }, [clienteId, tiendaId, recarga]);
 
   useEffect(() => {
     if (!desde || !hasta || desde > hasta) { setFilas([]); return; }
@@ -121,7 +128,10 @@ export function ReporteEntradas({ oscuro, clienteId, tiendaId, nombreTienda = (i
     ['Ayer', haceDias(1), haceDias(1)],
     ['Últimos 7 días', haceDias(6), hoy],
     ['Este mes', `${hoy.slice(0, 8)}01`, hoy],
+    ...(extremos ? [['Todo', dia(new Date(extremos.primera)), hoy] as [string, string, string]] : []),
   ];
+  const verTodo = () => { if (extremos) { setDesde(dia(new Date(extremos.primera))); setHasta(hoy); } setOrigen(''); setTexto(''); };
+  const otrosTipos = filas.length - visibles.length;
   const boton = 'h-11 px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-40';
 
   return (
@@ -180,7 +190,15 @@ export function ReporteEntradas({ oscuro, clienteId, tiendaId, nombreTienda = (i
         ) : visibles.length === 0 ? (
           <div className="py-14 text-center">
             <ClipboardList className={`w-9 h-9 mx-auto mb-2 ${suave}`} />
-            <p className={`text-sm font-semibold ${suave}`}>No hay entradas de inventario en estas fechas</p>
+            <p className={`text-sm font-semibold ${suave}`}>No hay entradas de inventario {filas.length > 0 ? 'con este tipo o búsqueda' : 'en estas fechas'}</p>
+            {filas.length > 0 && otrosTipos > 0 ? (
+              <p className={`text-xs mt-1 ${suave}`}>En estas fechas hay {num(otrosTipos)} {otrosTipos === 1 ? 'entrada' : 'entradas'} de otro tipo.</p>
+            ) : extremos && (
+              <p className={`text-xs mt-1 ${suave}`}>Hay entradas desde el {fechaCorta(extremos.primera)}; la última fue el {fechaCorta(extremos.ultima)}.</p>
+            )}
+            {(filas.length > 0 || extremos) && (
+              <button type="button" onClick={verTodo} className="mt-3 h-10 px-4 rounded-xl text-sm font-bold bg-teal-600 text-[#fff]">Ver todo el historial</button>
+            )}
           </div>
         ) : (
           <table className="w-full text-sm">

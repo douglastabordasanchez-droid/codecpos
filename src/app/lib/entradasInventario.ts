@@ -200,6 +200,26 @@ export function unirEntradas(nube: EntradaInventario[], equipo: EntradaInventari
   return [...porId.values()].sort((a, b) => Date.parse(b.ingresadoEn) - Date.parse(a.ingresadoEn) || a.producto.localeCompare(b.producto, 'es'));
 }
 
+/** Fecha de la primera y la última entrada, para avisar cuando el rango elegido queda vacío. */
+export async function extremosEntradas(filtro: { clienteId?: string | null; tiendaId?: string | null }): Promise<{ primera: string; ultima: string } | null> {
+  const clienteId = filtro.clienteId ?? getLinkedClienteId();
+  const fechas = leer()
+    .filter((e) => (!filtro.tiendaId || e.tiendaId === filtro.tiendaId) && (!e.clienteId || !clienteId || e.clienteId === clienteId))
+    .map((e) => e.ingresadoEn);
+  const client = getSupabaseClient();
+  if (client && clienteId) {
+    for (const asc of [true, false]) {
+      let q = client.from('entradas_inventario').select('ingresado_en').eq('cliente_id', clienteId);
+      if (filtro.tiendaId) q = q.eq('tienda_id', filtro.tiendaId);
+      const { data } = await q.order('ingresado_en', { ascending: asc }).limit(1);
+      if (data?.[0]?.ingresado_en) fechas.push(data[0].ingresado_en as string);
+    }
+  }
+  if (fechas.length === 0) return null;
+  fechas.sort((a, b) => Date.parse(a) - Date.parse(b));
+  return { primera: fechas[0], ultima: fechas[fechas.length - 1] };
+}
+
 export async function listarEntradas(filtro: FiltroEntradas): Promise<ResultadoEntradas> {
   const desde = new Date(`${filtro.desde}T00:00:00`);
   const hasta = new Date(`${filtro.hasta}T23:59:59.999`);
