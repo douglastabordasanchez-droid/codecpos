@@ -291,8 +291,11 @@ export default function ConfiguracionPage() {
       // (campo nuevo). Si ya tenían el stub de proveedor externo activado, se
       // respeta esa elección; si no, queda en "ninguna" — nunca se activa DIAN
       // directo solo porque el campo esté vacío.
-      if (!parsed.modoFacturacionElectronica) {
-        parsed.modoFacturacionElectronica = parsed.facturacionElectronicaHabilitada ? 'proveedor_externo' : 'ninguna';
+      // Sin proveedor externo, el campo vacío lo decide modoFacturacionEfectivo: con el
+      // módulo Facturación DIAN contratado es DIAN directo. Antes se guardaba «ninguna»
+      // al abrir Configuración y la caja quedaba sin facturar (Manantiales, 2026-12-18).
+      if (!parsed.modoFacturacionElectronica && parsed.facturacionElectronicaHabilitada) {
+        parsed.modoFacturacionElectronica = 'proveedor_externo';
       }
       // Lo que de verdad usa la caja (modoFacturacion.ts): con el módulo
       // Facturación DIAN contratado y sin proveedor externo, es DIAN directo.

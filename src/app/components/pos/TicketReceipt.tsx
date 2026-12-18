@@ -337,7 +337,7 @@ function TicketReceiptComponent({ venta }: TicketReceiptProps) {
     // Logo
     if (logo) {
       try {
-        const t = encajar(logo, 25, 11); // la mitad de antes: máx. 25 mm de ancho y 11 de alto
+        const t = encajar(logo, 42, 20); // más grande, que se note (Manantiales 2026-12-18): máx. 42 mm de ancho y 20 de alto
         doc.addImage(logo.data, 'PNG', (W - t.w) / 2, y, t.w, t.h, 'logo', 'FAST');
         y += t.h + 3;
       } catch { /* skip logo if error */ }

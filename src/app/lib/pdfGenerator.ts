@@ -231,8 +231,8 @@ export const generarFacturaPDF = async (venta: Venta, configEntrada: ConfigEmpre
   let y = 15;
   const anchoLogo = 34;
   if (logo) {
-    // Logo a la mitad del espacio reservado (17 × 15 mm), centrado en la caja de 34 × 30.
-    const t = encajar(logo, anchoLogo / 2, 15);
+    // Logo en todo el espacio reservado (34 × 30 mm): a la mitad casi no se notaba (Manantiales 2026-12-18).
+    const t = encajar(logo, anchoLogo, 30);
     doc.addImage(logo.data, 'PNG', IZQ + (anchoLogo - t.w) / 2, y + (30 - t.h) / 2, t.w, t.h, 'logo', 'FAST');
   }
   const centroEmisor = logo ? IZQ + anchoLogo + 34 : IZQ + 34;
