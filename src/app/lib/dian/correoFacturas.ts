@@ -77,6 +77,12 @@ const aBase64 = async (blob: Blob) => {
   return btoa(bin);
 };
 
+/** El «Nombre que verá el cliente» de la configuración del correo, o el del negocio. */
+async function nombreCorto(negocio: string): Promise<string> {
+  const estado = await estadoCorreoNegocio().catch(() => null);
+  return String(estado?.remitenteNombre || '').trim() || negocio;
+}
+
 /** Manda la factura aprobada al cliente: el ZIP que pide la DIAN (XML y PDF) y el PDF suelto. */
 export async function enviarFacturaPorCorreoNegocio(factura: FacturaElectronicaDian, destino: string): Promise<{ enviadosHoy: number }> {
   const paquete = await prepararPaqueteEntrega(factura);
@@ -100,9 +106,12 @@ export async function enviarFacturaPorCorreoNegocio(factura: FacturaElectronicaD
     accion: 'enviar',
     facturaId: factura.id,
     destino,
-    // Asunto con el formato de la DIAN: Evento;Número;NIT emisor;Emisor;Número;Código;Línea de negocio.
+    // Factura: asunto con el formato de la DIAN (Evento;Número;NIT emisor;Emisor;Número;Código;),
+    // que leen los sistemas de las empresas para los acuses. Tiquete POS: corto, con el
+    // nombre que ve el cliente en el correo y el número (sin número, Gmail junta todos
+    // los tiquetes del mismo cliente en una sola conversación). Manantiales, 2026-12-18.
     asunto: esTiquete
-      ? `Documento Equivalente POS;${factura.numeroFactura};${factura.emisor.nit};${negocio};${factura.numeroFactura};20;`
+      ? `${await nombreCorto(negocio)} · ${factura.numeroFactura}`
       : `Factura Electrónica;${factura.numeroFactura};${factura.emisor.nit};${negocio};${factura.numeroFactura};01;`,
     texto,
     adjuntos: [
