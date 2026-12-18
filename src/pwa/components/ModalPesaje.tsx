@@ -23,7 +23,8 @@ interface Props {
   precioPorKg: number;
   /** Kilos disponibles; si se pasa, no deja vender más de eso. */
   stockKg?: number;
-  onConfirmar: (pesoKg: number) => void;
+  /** precioKgEditado: solo si se cambió el total a mano (precio por kilo que resulta). */
+  onConfirmar: (pesoKg: number, precioKgEditado?: number) => void;
   onCerrar: () => void;
   /** Kilos del bulto cerrado; si se sabe, sale el botón "Vender bulto completo". */
   pesoBultoKg?: number | null;
@@ -31,6 +32,8 @@ interface Props {
   claro?: boolean;
   /** Promoción de precio por cantidad del producto (5 lb por $20.000). */
   promo?: PromoCantidadAplicada | null;
+  /** Deja cambiar el total que dio la báscula (Manantiales, 2026-12-18). */
+  editarPrecio?: boolean;
 }
 
 /** Kilos del bulto: el guardado, o el que dice el nombre ("X 25K", "x 8 kg"). */
@@ -41,7 +44,7 @@ export function kilosDelBulto(nombre: string, guardado?: number | null): number 
   return kg > 0 ? kg : null;
 }
 
-export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerrar, pesoBultoKg, claro = false, promo }: Props) {
+export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerrar, pesoBultoKg, claro = false, promo, editarPrecio = false }: Props) {
   const bascula = useBasculaWeb();
   const hayPuerto = soporteBascula();
   const [manual, setManual] = useState(!hayPuerto);
@@ -64,13 +67,19 @@ export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerra
 
   const numeroManual = Math.max(0, parseFloat(pesoManual.replace(',', '.')) || 0);
   const pesoKg = manual ? numeroManual * KG_POR_UNIDAD[unidadManual] : bascula.pesoKg;
-  const total = totalConPromo(pesoKg, precioPorKg, promo);
+  const totalCalculado = totalConPromo(pesoKg, precioPorKg, promo);
+  // Total escrito a mano (null = el que da la báscula).
+  const [totalManual, setTotalManual] = useState<number | null>(null);
+  const total = totalManual !== null && pesoKg > 0 ? totalManual : totalCalculado;
+  const precioCambiado = totalManual !== null && pesoKg > 0 && Math.round(totalManual) !== Math.round(totalCalculado);
   const excede = stockKg !== undefined && pesoKg > stockKg + 0.0000005;
-  const valido = pesoKg > 0 && !excede;
+  const valido = pesoKg > 0 && !excede && !(precioCambiado && !(total > 0));
 
   const confirmar = () => {
     if (!valido) return;
-    onConfirmar(Math.round(pesoKg * 1e6) / 1e6);
+    const kg = Math.round(pesoKg * 1e6) / 1e6;
+    if (precioCambiado) onConfirmar(kg, Math.round((total / kg) * 100) / 100);
+    else onConfirmar(kg);
   };
 
   // Enter agrega también cuando se pesa con la báscula (sin tocar el mouse).
@@ -177,9 +186,38 @@ export function ModalPesaje({ nombre, precioPorKg, stockKg, onConfirmar, onCerra
           </button>
         )}
 
-        <div className={`flex items-center justify-between rounded-2xl ${t.total} px-4 py-3`}>
-          <span className={`${t.suave} text-sm`}>Total{pesoKg > 0 ? ` · ${formatoPeso(pesoKg)}` : ''}</span>
-          <span className={`${t.totalTxt} text-2xl font-black tabular-nums`}>{money(total)}</span>
+        <div className={`rounded-2xl ${t.total} px-4 py-3`}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={`${t.suave} text-sm`}>Total{pesoKg > 0 ? ` · ${formatoPeso(pesoKg)}` : ''}</span>
+            {editarPrecio && totalManual !== null ? (
+              <div className="relative">
+                <span className={`absolute left-2 top-1/2 -translate-y-1/2 font-bold ${t.suave}`}>$</span>
+                <input autoFocus inputMode="numeric"
+                  value={totalManual ? Math.round(totalManual).toLocaleString('es-CO') : ''}
+                  onChange={(e) => setTotalManual(Number(e.target.value.replace(/\D/g, '')) || 0)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); confirmar(); } }}
+                  onFocus={(e) => e.target.select()}
+                  className={`w-36 h-11 rounded-xl border-2 border-amber-500 bg-transparent pl-6 pr-2 text-right text-2xl font-black tabular-nums focus:outline-none ${t.totalTxt}`} />
+              </div>
+            ) : (
+              <span className={`${t.totalTxt} text-2xl font-black tabular-nums`}>{money(total)}</span>
+            )}
+          </div>
+          {editarPrecio && (
+            <div className="flex items-center justify-between mt-1.5 text-xs">
+              {precioCambiado ? (
+                <span className="text-amber-600 font-semibold">
+                  Antes {money(totalCalculado)} · queda a {money(total / pesoKg)} el kilo
+                </span>
+              ) : <span />}
+              {totalManual === null ? (
+                <button type="button" disabled={!(pesoKg > 0)} onClick={() => setTotalManual(Math.round(totalCalculado))}
+                  className="font-bold text-amber-600 underline disabled:opacity-40">Cambiar precio</button>
+              ) : (
+                <button type="button" onClick={() => setTotalManual(null)} className={`font-bold underline ${t.suave}`}>Volver al de la báscula</button>
+              )}
+            </div>
+          )}
         </div>
         {excede && <p className="text-red-500 text-sm text-center">No hay tanto en inventario: quedan {formatoPeso(stockKg || 0)}.</p>}
 

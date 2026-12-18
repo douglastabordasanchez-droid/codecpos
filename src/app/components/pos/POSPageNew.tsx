@@ -102,8 +102,9 @@ import {
   obtenerConfiguracionFidelizacion,
   type Cliente,
 } from '../../lib/fidelizacionService';
-import { buscarPorCodigoBarras } from '../../lib/promocionesService';
-import { promoParaProducto, promoCantidadDisponible, textoPromo, type PromoCantidadAplicada } from '../../lib/promoPrecioCantidad';
+import { buscarPorCodigoBarras, crearPromocion } from '../../lib/promocionesService';
+import { promoParaProducto, promoCantidadDisponible, textoPromo, KILOS_POR_LIBRA, CANTIDAD_CUALQUIER_PESO_KG, type PromoCantidadAplicada } from '../../lib/promoPrecioCantidad';
+import { ModalPromoCantidad } from '../modals/ModalPromoCantidad';
 import { suscribirCodigosEscaneados } from '../../lib/supabase/scanBroadcast';
 import { getLinkedClienteId } from '../../lib/supabase/tenantLink';
 import { emitirFacturaDianDirecto, precalentarEmisionDian } from '../../lib/dian/emitirFacturaDian';
@@ -584,6 +585,11 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
   
   const { usuarioActual } = useAuth();
   const esSuperUsuario = usuarioActual?.rol === 'super_usuario';
+  // Cambiar el precio que da la báscula: con «Modificar precio» activo, o el dueño (super usuario).
+  const puedeCambiarPrecioPeso = permitirModificarPrecio || esSuperUsuario;
+  // Precio rebajado en la báscula: se pregunta si queda como oferta o promoción.
+  const [promoDesdePeso, setPromoDesdePeso] = useState<{ producto: Producto; pesoKg: number; precioKg: number } | null>(null);
+  const [ofertaDesdePeso, setOfertaDesdePeso] = useState<{ productoId: string; cantidad: number; precioUnidad: number } | null>(null);
   const modulosUsuario = (usuarioActual?.modulosActivos || []) as ModuloPOS[];
   const usaControlModulosCliente = modulosUsuario.length > 0;
   const moduloPanaderiaOncesPermitido = esModuloActivoGlobal(ModuloPOS.PANADERIA_ONCES) && (esSuperUsuario
@@ -1723,7 +1729,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const agregarProductoPesable = (pesoKg: number, producto: Producto | null = productoPesable) => {
+  const agregarProductoPesable = (pesoKg: number, producto: Producto | null = productoPesable, precioKgEditado?: number) => {
     const productoPesable = producto;
     if (!productoPesable) return;
     if (!(pesoKg > 0)) {
@@ -1731,10 +1737,19 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
       return;
     }
 
-    // Siempre sobre el carrito real del momento (nunca una copia vieja): agregar no borra lo que hay.
-    setCarrito((prev) => prev.some(item => item.producto.id === productoPesable.id)
-      ? prev.map(item => item.producto.id === productoPesable.id ? { ...item, peso: (item.peso || 0) + pesoKg } : item)
-      : [{ producto: productoPesable, cantidad: 1, peso: pesoKg }, ...prev]);
+    if (precioKgEditado != null) {
+      // Precio cambiado en la ventana del peso: va en su propia línea con ese precio.
+      setCarrito((prev) => [{ producto: productoPesable, cantidad: 1, peso: pesoKg, precioEditado: precioKgEditado }, ...prev]);
+      if (precioKgEditado < (Number(productoPesable.precio) || 0)) {
+        setPromoDesdePeso({ producto: productoPesable, pesoKg, precioKg: precioKgEditado });
+      }
+    } else {
+      // Siempre sobre el carrito real del momento (nunca una copia vieja): agregar no borra lo que hay.
+      const mismaLinea = (item: ItemCarrito) => item.producto.id === productoPesable.id && item.precioEditado == null;
+      setCarrito((prev) => prev.some(mismaLinea)
+        ? prev.map(item => mismaLinea(item) ? { ...item, peso: (item.peso || 0) + pesoKg } : item)
+        : [{ producto: productoPesable, cantidad: 1, peso: pesoKg }, ...prev]);
+    }
 
     toast.success(`${productoPesable.nombre} - ${formatoPeso(pesoKg)} agregado`);
     setProductoPesable(null);
@@ -4348,11 +4363,76 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
             stockKg={productoPesable.stock > 0 ? productoPesable.stock : undefined}
             pesoBultoKg={(productoPesable as any).pesoBultoKg}
             promo={promoCantidadDisponible(productoPesable.id, productoPesable.precio)}
-            onConfirmar={(kg) => agregarProductoPesable(kg)}
+            editarPrecio={puedeCambiarPrecioPeso}
+            onConfirmar={(kg, precioKg) => agregarProductoPesable(kg, productoPesable, precioKg)}
             onCerrar={() => setProductoPesable(null)}
           />
         )}
       </AnimatePresence>
+
+      {promoDesdePeso && (() => {
+        // Se rebajó el precio en la báscula: ¿queda como oferta o como promoción?
+        const { producto, pesoKg, precioKg } = promoDesdePeso;
+        const precioLb = precioKg * KILOS_POR_LIBRA;
+        const normalLb = (Number(producto.precio) || 0) * KILOS_POR_LIBRA;
+        const libras = Math.round((pesoKg / KILOS_POR_LIBRA) * 100) / 100;
+        const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
+        const crearPromoCualquierPeso = async () => {
+          try {
+            await crearPromocion({
+              nombre: `${producto.nombre}: ${pesos(precioLb)} la libra`,
+              descripcion: `Cualquier peso, cada libra a ${pesos(precioLb)} (normal ${pesos(normalLb)}). Creada desde la báscula.`,
+              tipo: 'precio_cantidad',
+              aplicaA: 'productos',
+              productos: [producto.id],
+              cantidadMinima: CANTIDAD_CUALQUIER_PESO_KG,
+              unidadCantidad: 'libra',
+              valorDescuento: precioKg * CANTIDAD_CUALQUIER_PESO_KG,
+              fechaInicio: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(),
+              fechaFin: new Date(new Date().getFullYear() + 10, 11, 31).toISOString(),
+              activa: true,
+              prioridad: 5,
+            });
+            toast.success('Promoción creada', { description: `${producto.nombre} a ${pesos(precioLb)} la libra en todas las ventas. Se apaga en Promociones.` });
+          } catch (e: any) {
+            toast.error('No se pudo crear la promoción', { description: e?.message });
+          }
+          setPromoDesdePeso(null);
+        };
+        return (
+          <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPromoDesdePeso(null)}>
+            <div className={`w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3 ${darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'}`} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-3">
+                <span className="h-11 w-11 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0"><Tag className="w-5 h-5" /></span>
+                <div>
+                  <p className="text-lg font-black">Le bajaste el precio</p>
+                  <p className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>{producto.nombre}: {pesos(precioLb)} la libra (normal {pesos(normalLb)})</p>
+                </div>
+              </div>
+              <p className={`text-sm ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>Esta venta ya quedó con ese precio. ¿Quieres guardarlo para las próximas?</p>
+              <button onClick={() => { setOfertaDesdePeso({ productoId: producto.id, cantidad: libras, precioUnidad: Math.round(precioLb) }); setPromoDesdePeso(null); }}
+                className="w-full rounded-2xl border-2 border-emerald-500 p-3 text-left hover:bg-emerald-500/10">
+                <p className="font-bold">Agregar a Ofertas por cantidad</p>
+                <p className={`text-xs ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>Desde {libras.toLocaleString('es-CO')} lb, cada libra a {pesos(precioLb)}. Con el + puedes sumar más escalas.</p>
+              </button>
+              <button onClick={() => { void crearPromoCualquierPeso(); }}
+                className="w-full rounded-2xl border-2 border-teal-500 p-3 text-left hover:bg-teal-500/10">
+                <p className="font-bold">Agregar a Promociones</p>
+                <p className={`text-xs ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>A cualquier peso, cada libra a {pesos(precioLb)}, hasta que la apagues.</p>
+              </button>
+              <button onClick={() => setPromoDesdePeso(null)} className={`w-full h-11 rounded-xl font-semibold ${darkMode ? 'bg-slate-800 text-gray-300' : 'bg-gray-100 text-gray-700'}`}>Solo esta venta</button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {ofertaDesdePeso && (
+        <ModalPromoCantidad
+          inicial={{ ...ofertaDesdePeso, unidad: 'libra' }}
+          onCerrar={() => setOfertaDesdePeso(null)}
+          onGuardada={() => setOfertaDesdePeso(null)}
+        />
+      )}
 
       <PesoRapido
         claro={!darkMode}

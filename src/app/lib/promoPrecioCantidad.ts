@@ -43,6 +43,9 @@ export function cantidadParaGuardar(cantidadEscrita: number, unidad: UnidadPromo
   return unidad === 'libra' ? cantidadEscrita * KILOS_POR_LIBRA : cantidadEscrita;
 }
 
+/** Cantidad mínima (en kilos) de una promoción que vale para cualquier peso. */
+export const CANTIDAD_CUALQUIER_PESO_KG = 0.001;
+
 /** Precio por unidad de la promoción, redondeado al peso. */
 export function precioUnitarioPromo(cantidad: number, precioPaquete: number): number {
   if (!(cantidad > 0) || !(precioPaquete > 0)) return 0;
@@ -102,6 +105,11 @@ export function textoPromo(p: Pick<PromoCantidadAplicada, 'cantidad' | 'precioPa
   const unidad = p.unidadCantidad || 'unidad';
   const cant = cantidadParaMostrar(p.cantidad, unidad);
   const u = unidad === 'libra' ? ' lb' : unidad === 'kilo' ? ' kg' : '';
+  // Promoción a cualquier peso (se guarda desde 1 gramo): «$5.000 la libra».
+  if (unidad !== 'unidad' && p.cantidad <= CANTIDAD_CUALQUIER_PESO_KG + 1e-9) {
+    const porUnidad = cant > 0 ? p.precioPaquete / cant : 0;
+    return `$${Math.round(porUnidad).toLocaleString('es-CO')} ${unidad === 'libra' ? 'la libra' : 'el kilo'}`;
+  }
   return `${cant.toLocaleString('es-CO')}${u} por $${Math.round(p.precioPaquete).toLocaleString('es-CO')}`;
 }
 

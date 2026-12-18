@@ -24,17 +24,20 @@ interface ProductoLista { id: string; nombre: string; precio: number; pesable?: 
 const pesos = (n: number) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export function ModalPromoCantidad({ promo, onCerrar, onGuardada }: {
+export function ModalPromoCantidad({ promo, onCerrar, onGuardada, inicial }: {
   promo?: Promocion | null; onCerrar: () => void; onGuardada: () => void;
+  /** Llega ya lleno desde la caja (precio cambiado en la báscula). */
+  inicial?: { productoId: string; unidad: UnidadPromo; cantidad: number; precioUnidad: number } | null;
 }) {
   const esSalsamentaria = useBusinessContext().tipoNegocio === 'salsamentaria';
   const [productos, setProductos] = useState<ProductoLista[]>([]);
   const [busqueda, setBusqueda] = useState('');
-  const [productoId, setProductoId] = useState<string>(promo?.productos?.[0] || '');
-  const unidadInicial = (promo?.unidadCantidad as UnidadPromo) || 'unidad';
+  const [productoId, setProductoId] = useState<string>(promo?.productos?.[0] || inicial?.productoId || '');
+  const unidadInicial = (promo?.unidadCantidad as UnidadPromo) || inicial?.unidad || 'unidad';
   const [unidad, setUnidad] = useState<UnidadPromo>(unidadInicial);
   // Cada escala: desde cuánto lleva y en cuánto queda cada unidad (libra, kilo o unidad).
   const [escalas, setEscalas] = useState<Array<{ cantidad: number; precioUnidad: number }>>(() => {
+    if (!promo && inicial) return [{ cantidad: inicial.cantidad, precioUnidad: inicial.precioUnidad }];
     if (!promo) return [{ cantidad: 0, precioUnidad: 0 }];
     const cant = cantidadParaMostrar(Number(promo.cantidadMinima) || 0, unidadInicial);
     return [{ cantidad: cant, precioUnidad: cant > 0 ? Math.round((Number(promo.valorDescuento) || 0) / cant) : 0 }];

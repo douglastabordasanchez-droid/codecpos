@@ -90,3 +90,14 @@ describe('escalas del mismo producto', () => {
     expect(promoParaProducto('pollo', 6, 5500, escalas, hoy)?.promocionId).toBe('E4');
   });
 });
+
+describe('promoción a cualquier peso (desde la báscula)', () => {
+  // Pollo a 11.000 el kilo (5.500 la libra), promoción a 10.000 el kilo (5.000 la libra).
+  const promo = base({ id: 'C1', productos: ['pollo'], cantidadMinima: 0.001, valorDescuento: 10, unidadCantidad: 'libra' });
+  it('aplica con cualquier peso', () => {
+    expect(promoParaProducto('pollo', 0.3, 11000, [promo], hoy)?.precioUnitario).toBe(10000);
+  });
+  it('el texto dice el precio de la libra', () => {
+    expect(textoPromo({ cantidad: 0.001, precioPaquete: 10, unidadCantidad: 'libra' })).toBe('$5.000 la libra');
+  });
+});
