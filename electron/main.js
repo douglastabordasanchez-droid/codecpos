@@ -1135,6 +1135,13 @@ function createSplash() {
 // preguntar.
 const PUERTO_BASCULA_FILE = path.join(app.getPath('userData'), 'bascula-puerto.json');
 
+// Lo de la báscula también va al registro en disco: así el soporte remoto ve
+// qué puertos encontró y por qué no conectó.
+function logBascula(nivel, mensaje, datos) {
+  (nivel === 'WARN' ? console.warn : console.log)('[Báscula] ' + mensaje, datos ?? '');
+  try { fileLogger.writeLog(nivel, '[Báscula] ' + mensaje, datos); } catch { /* sin registro */ }
+}
+
 // Copia en memoria: setDevicePermissionHandler es síncrono y solo debe
 // dejar ver este puerto (si no, getPorts() devuelve todos los COM y
 // Bluetooth del equipo y la reconexión les manda el comando de peso, p. ej.
@@ -1162,7 +1169,7 @@ async function guardarPuertoBascula(puerto) {
     if (basculaGuardada) await fsPromises.writeFile(PUERTO_BASCULA_FILE, JSON.stringify(basculaGuardada), 'utf8');
     else await fsPromises.rm(PUERTO_BASCULA_FILE, { force: true });
   } catch (e) {
-    console.warn('[Báscula] No se pudo guardar el puerto:', e?.message);
+    logBascula('WARN', 'No se pudo guardar el puerto', { error: e?.message });
   }
 }
 
@@ -1222,7 +1229,7 @@ ConvertTo-Json -Compress -InputObject $out
       .filter((d) => !['PCI:8086', 'PCI:1022'].includes(d.chip?.clave))
       .filter((d) => d.chip?.nombre || d.clase === 'Ports' || /seri|com\b|ch3[0-9]|pl2303|ft232|cp210|comunicaci|communication/i.test(d.nombre || ''));
   } catch (e) {
-    console.warn('[Báscula] Diagnóstico de controladores falló:', e?.message);
+    logBascula('WARN', 'Diagnóstico de controladores falló', { error: e?.message });
     return [];
   }
 }
@@ -1238,7 +1245,7 @@ async function ofrecerControladorBascula(parent, problemas, hayPuertos) {
   const url = DESCARGA_CHIP[principal.chip?.clave]
     || `https://www.google.com/search?q=${encodeURIComponent(`${chip.replace(/\s*\(.*\)$/, '')} driver Windows`)}`;
   const lista = problemas.map((d) => `• ${d.nombre || 'Dispositivo desconocido'}${d.chip?.nombre ? ` — ${d.chip.nombre}` : ''}`).join('\n');
-  console.log('[Báscula] Dispositivos serie sin controlador:', problemas.map((d) => d.id).join(', '));
+  logBascula('WARN', 'Dispositivos serie sin controlador', { ids: problemas.map((d) => d.id) });
 
   const { response } = await dialog.showMessageBox(parent, {
     type: 'warning',
@@ -1259,7 +1266,7 @@ async function ofrecerControladorBascula(parent, problemas, hayPuertos) {
       180000
     );
   } catch (e) {
-    console.warn('[Báscula] pnputil /scan-devices falló:', e?.message);
+    logBascula('WARN', 'pnputil /scan-devices falló', { error: e?.message });
   }
   await new Promise((r) => setTimeout(r, 4000)); // Windows termina de instalar en segundo plano
   const pendientes = await diagnosticarPuertosSerie();
@@ -1306,10 +1313,21 @@ function tramaConPeso(linea) {
   return l.length > 0 && /^[\x20-\x7e]+$/.test(l) && /\d/.test(l);
 }
 
-/** Abre `ruta` con `serie` ~1,6 s. Devuelve { comando } si llegaron dos tramas con peso; si no, los bytes recibidos. */
+// Comandos con los que se pide el peso, en orden. ENQ (0x05) lo usan muchas
+// básculas de mostrador; P lo usa Torrey (PCR, L-EQ) y W otras. Mismos de
+// bytesComando en basculaWeb.ts. Manantiales, 2026-12-18: la Torrey PCR no
+// respondía porque solo se le mandaba ENQ.
+const COMANDOS_SONDEO_MAIN = [
+  { comando: 'ENQ', bytes: Buffer.from([0x05]) },
+  { comando: 'P', bytes: Buffer.from('P\r\n', 'latin1') },
+  { comando: 'W', bytes: Buffer.from('W\r\n', 'latin1') },
+];
+
+/** Abre `ruta` con `serie` ~2,8 s. Devuelve { comando } si llegaron dos tramas con peso; si no, los bytes recibidos. */
 function sondearPuertoMain(ruta, serie) {
   return new Promise((resolve) => {
     let bytes = 0, validas = 0, enqEnviado = false, buffer = '', listo = false;
+    let ultimoComando = '', indiceComando = 0;
     let comandoDetectado = null, timerEnq = null, timerFin = null, timerEscucha = null;
     const port = new SerialPort({ path: ruta, ...serie, autoOpen: false });
     const terminar = (resultado) => {
@@ -1329,29 +1347,53 @@ function sondearPuertoMain(ruta, serie) {
       buffer = (partes.pop() || '').slice(-64);
       for (const p of partes) {
         if (!tramaConPeso(p)) continue;
-        if (comandoDetectado === null) comandoDetectado = enqEnviado ? 'ENQ' : '';
+        if (comandoDetectado === null) comandoDetectado = enqEnviado ? ultimoComando : '';
         if (++validas >= 2) terminar({ bytes, comando: comandoDetectado });
       }
     });
     port.open((err) => {
       if (err) { terminar({ bytes, error: err.message }); return; }
-      // Primero solo se escucha; si en 700 ms no llegó peso, se pide con ENQ.
+      // Primero solo se escucha; si en 700 ms no llegó peso, se pide con cada
+      // comando (ENQ, P, W), dos veces cada uno. Si ya respondió a uno, se le
+      // sigue pidiendo con ese para la segunda trama.
       timerEscucha = setTimeout(() => {
-        const pedir = () => { enqEnviado = true; port.write(Buffer.from([0x05]), () => {}); };
+        let envios = 0;
+        const pedir = () => {
+          if (validas === 0) {
+            const c = COMANDOS_SONDEO_MAIN[Math.floor(envios / 2) % COMANDOS_SONDEO_MAIN.length];
+            ultimoComando = c.comando;
+            envios++;
+          }
+          const c = COMANDOS_SONDEO_MAIN.find((x) => x.comando === ultimoComando) || COMANDOS_SONDEO_MAIN[0];
+          enqEnviado = true;
+          port.write(c.bytes, () => {});
+        };
         pedir();
         timerEnq = setInterval(pedir, 300);
       }, 700);
-      timerFin = setTimeout(() => terminar({ bytes }), 1600);
+      timerFin = setTimeout(() => terminar({ bytes }), 2800);
     });
   });
 }
 
 let busquedaBascula = null;
+// Mientras la persona conecta la báscula a mano (Dispositivos), la búsqueda
+// automática no abre puertos: si los tenía abiertos, la conexión a mano decía
+// «puerto ocupado» aunque no hubiera otro programa (Manantiales, 2026-12-18).
+let busquedaPausadaHasta = 0;
 // Puertos ya revisados sin encontrar báscula: no se les vuelve a mandar nada
 // hasta que se desenchufen y vuelvan a aparecer.
 let puertosRevisados = new Set();
 async function autodetectarBascula() {
-  if (basculaGuardada) return null;
+  if (Date.now() < busquedaPausadaHasta) return null;
+  // La pantalla solo pide buscar cuando no tiene báscula guardada. Si aquí quedó
+  // un puerto recordado (p. ej. uno equivocado de antes), no se conectaría nunca:
+  // se olvida y se busca de nuevo en todos los puertos.
+  if (basculaGuardada) {
+    logBascula('INFO', 'La pantalla no tiene báscula guardada: se olvida el puerto recordado y se busca de nuevo', { antes: basculaGuardada.portName });
+    await guardarPuertoBascula(null);
+    puertosRevisados = new Set();
+  }
   let puertos = [];
   try { puertos = await SerialPort.list(); } catch { return null; }
   const candidatos = puertos.filter((p) => {
@@ -1365,16 +1407,22 @@ async function autodetectarBascula() {
   puertosRevisados = new Set([...puertosRevisados].filter((k) => presentes.has(k)));
   const nuevos = candidatos.filter((p) => !puertosRevisados.has(claveDe(p)));
   if (nuevos.length === 0) return null;
-  console.log('[Báscula] Búsqueda automática en:', nuevos.map((p) => p.path).join(', ') || 'ningún puerto');
+  logBascula('INFO', 'Búsqueda automática', { puertos: nuevos.map((p) => `${p.path} ${p.pnpId || ''}`) });
   for (const p of nuevos) {
     puertosRevisados.add(claveDe(p));
     let bytesTotales = 0;
     for (let i = 0; i < SERIES_AUTO.length; i++) {
+      if (Date.now() < busquedaPausadaHasta) { puertosRevisados.delete(claveDe(p)); return null; }
       const r = await sondearPuertoMain(p.path, SERIES_AUTO[i]);
-      if (r.error) break;                                        // ocupado o no abre: siguiente puerto
+      if (r.error) {
+        // Ocupado (otro programa, p. ej. el sistema anterior) o no abre: se vuelve a intentar en la próxima búsqueda.
+        puertosRevisados.delete(claveDe(p));
+        logBascula('WARN', `${p.path} no se pudo abrir`, { error: String(r.error).slice(0, 200) });
+        break;
+      }
       if (r.comando !== undefined) {
         await guardarPuertoBascula({ portName: p.path, deviceInstanceId: p.pnpId || null });
-        console.log(`[Báscula] Encontrada en ${p.path} a ${SERIES_AUTO[i].baudRate} baudios, comando ${r.comando || 'ninguno'}`);
+        logBascula('INFO', `Encontrada en ${p.path} a ${SERIES_AUTO[i].baudRate} baudios, comando ${r.comando || 'ninguno'}`);
         return { portName: p.path, ...SERIES_AUTO[i], comando: r.comando };
       }
       bytesTotales += r.bytes;
@@ -1382,9 +1430,32 @@ async function autodetectarBascula() {
       if (i === 1 && bytesTotales === 0) break;
     }
   }
-  console.log('[Báscula] No se encontró báscula automáticamente');
+  logBascula('INFO', 'No se encontró báscula automáticamente');
   return null;
 }
+
+// Soporte remoto: estado de la báscula y nueva búsqueda desde cero.
+ipcMain.handle('bascula:estado', async () => {
+  let puertos = [];
+  try { puertos = (await SerialPort.list()).map((p) => ({ path: p.path, pnpId: p.pnpId || null, fabricante: p.manufacturer || null })); } catch (e) { puertos = [{ error: e?.message }]; }
+  return { guardada: basculaGuardada, puertos, revisados: [...puertosRevisados] };
+});
+ipcMain.handle('bascula:buscar-de-nuevo', async (_e, olvidar) => {
+  if (olvidar) await guardarPuertoBascula(null);
+  puertosRevisados = new Set();
+  if (!busquedaBascula) busquedaBascula = autodetectarBascula().catch(() => null).finally(() => { busquedaBascula = null; });
+  return { encontrada: await busquedaBascula, guardada: basculaGuardada };
+});
+
+// La pantalla va a abrir la báscula a mano: se pausa la búsqueda y se espera
+// a que suelte el puerto que tenga abierto.
+ipcMain.handle('bascula:pausar-busqueda', async (_e, ms) => {
+  busquedaPausadaHasta = Date.now() + Math.min(Math.max(Number(ms) || 60000, 1000), 5 * 60000);
+  if (busquedaBascula) await busquedaBascula.catch(() => null);
+  logBascula('INFO', 'Búsqueda automática en pausa: la báscula se está conectando a mano');
+  return true;
+});
+ipcMain.handle('bascula:reanudar-busqueda', async () => { busquedaPausadaHasta = 0; return true; });
 
 ipcMain.handle('bascula:autodetectar', async () => {
   // Varias pantallas lo piden al tiempo: una sola búsqueda.
@@ -1402,7 +1473,7 @@ function configurarPuertoSerie(win) {
     event.preventDefault();
     const puertos = portList || [];
     const ventana = BrowserWindow.fromWebContents(webContents) || win;
-    console.log('[Báscula] Puertos disponibles:', puertos.map((p) => `${p.portName} (${p.displayName || 'sin nombre'})`).join(', ') || 'ninguno');
+    logBascula('INFO', 'Puertos disponibles', { puertos: puertos.map((p) => `${p.portName} (${p.displayName || 'sin nombre'})`) });
     const recordado = await leerPuertoBascula();
     const previo = recordado && puertos.find((p) => p.portName === recordado);
     if (previo) { await guardarPuertoBascula(previo); callback(previo.portId); return; } // guarda también el id de Windows (archivos viejos solo traían el COM)

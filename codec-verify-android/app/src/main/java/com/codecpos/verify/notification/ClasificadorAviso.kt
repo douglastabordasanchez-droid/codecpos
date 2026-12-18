@@ -40,7 +40,9 @@ object ClasificadorAviso {
             "pago recibido|dinero recibido|plata recibida|transferencia recibida|abono recibido|abono a tu|abonamos|" +
             "consignacion (exitosa|recibida)|entrada de dinero|ingreso de dinero|tu (cuenta|nequi|daviplata|llave) recibio|" +
             "te mandaron|te mando|te giraron|te giro|te acreditaron|se acredito|se acreditaron|acreditamos|nuevo ingreso|" +
-            "tienes un ingreso|ingreso a tu|entro dinero|entro plata|te entro|transferencia entrante|envio recibido|deposito recibido|giro recibido)"
+            "tienes un ingreso|ingreso a tu|entro dinero|entro plata|te entro|transferencia entrante|envio recibido|deposito recibido|giro recibido|" +
+            // Nequi Negocios por SMS: «Tu negocio MANANATIALES recibio $5 de ...» (Manantiales, 2026-12-18).
+            "negocio [^$]{0,80}recibio|recibio \\$)"
     )
 
     private val MONTO = Regex("\\$\\s?([0-9][0-9.,]*)")

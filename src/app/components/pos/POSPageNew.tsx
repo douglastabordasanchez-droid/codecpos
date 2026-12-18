@@ -2534,6 +2534,9 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
               // Queda en Facturación › Clientes para todas las cajas (nuevo o completado).
               if (clienteIdVinculado) void registrarClienteDesdeCobro(clienteIdVinculado, datosCliente);
             }
+            if (!clienteIdVinculado) {
+              logger.warn(`[DIAN] ${numeroFacturaCompleto}: la caja no está vinculada a un negocio de la nube, no se emite`);
+            }
             if (clienteIdVinculado) {
               emitirFacturaDianDirecto({
                 clienteId: clienteIdVinculado,
@@ -2591,6 +2594,8 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                   return;
                 }
                 const pendiente = r.estado === 'en_cola' || r.estado === 'contingency' || r.estado === 'sent';
+                // Queda en el registro de la caja: el soporte remoto lo lee sin pedir fotos de la pantalla.
+                logger.warn(`[DIAN] ${numeroFacturaCompleto}: ${r.estado}${r.numero ? ` ${r.numero}` : ''}`, { motivo: r.motivo || null });
                 setFeVisor((f) => (f?.venta === numeroFacturaCompleto
                   ? {
                     ...f,
@@ -2612,6 +2617,7 @@ export default function POSPageNew({ facturaId, numeroFactura, onUpdateInfo }: P
                   });
                 }
               }).catch((e) => {
+                logger.warn(`[DIAN] ${numeroFacturaCompleto}: error`, { motivo: (e as Error)?.message || String(e) });
                 setFeVisor((f) => (f?.venta === numeroFacturaCompleto
                   ? { ...f, estado: 'fallida', aviso: `La factura electrónica no salió: ${(e as Error)?.message || 'revisa Facturación'}. La venta sí quedó registrada.` }
                   : f));

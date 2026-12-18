@@ -445,11 +445,14 @@ function cerrarSilencioso() {
 export async function conectarBascula(): Promise<void> {
   if (!soporteBascula()) throw new Error('Este navegador no tiene puerto serie. Usa Chrome o Edge en el computador.');
   publicar({ conectando: true, error: null });
+  // Electron: la búsqueda automática suelta los puertos mientras se conecta a mano.
+  const scale = (window as any).electron?.scale;
   try {
     await desconectarBascula(false);
     // Sin filtros a propósito: las básculas suelen ir a un puerto COM nativo
     // del computador (DB9), que no tiene usbVendorId.
     const puerto = await (navigator as any).serial.requestPort();
+    await scale?.pausarBusqueda?.(120000).catch?.(() => {});
     const detectada = await detectarConfigSerie(puerto);
     if (detectada) guardarConfigBascula(detectada);
     await abrir(puerto);
@@ -466,6 +469,8 @@ export async function conectarBascula(): Promise<void> {
       : (e?.message || 'No se pudo abrir la báscula');
     publicar({ conectando: false, error: cancelado ? null : mensaje });
     if (!cancelado) throw new Error(mensaje);
+  } finally {
+    scale?.reanudarBusqueda?.().catch?.(() => {});
   }
 }
 

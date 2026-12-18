@@ -307,6 +307,27 @@ async function ejecutar(cmd: Comando): Promise<any> {
       return { ok: true, estado: await syncService.getSyncStats().catch(() => null) };
     }
 
+    // ── Báscula ──
+    case 'bascula': {
+      const scale = electron?.scale;
+      if (!scale?.estado) throw new Error('Esta caja no tiene la versión con soporte remoto de la báscula (2.0.19 o superior)');
+      const config = localStorage.getItem('codecpos_bascula_web');
+      const busqueda = p.buscar || p.olvidar ? await scale.buscarDeNuevo(p.olvidar === true) : null;
+      if (busqueda?.encontrada) {
+        // Igual que cuando la pantalla la encuentra sola: se guarda y se conecta.
+        const r = busqueda.encontrada;
+        const { guardarConfigBascula, reconectarBascula } = await import('../../pwa/lib/basculaWeb');
+        guardarConfigBascula({ baudRate: r.baudRate, dataBits: r.dataBits, parity: r.parity, stopBits: r.stopBits, comando: r.comando, puerto: {}, nombre: `Báscula en ${r.portName}` });
+        busqueda.conectada = await reconectarBascula().catch(() => false);
+      }
+      return {
+        ...(await scale.estado()),
+        sinControlador: await scale.diagnostico?.().catch((e: Error) => [{ error: e.message }]),
+        config: config ? JSON.parse(config) : null,
+        busqueda,
+      };
+    }
+
     // ── Pantalla descargada (actualizaciones sin compilar) ──
     case 'estado_pantalla':
     case 'actualizar_pantalla':

@@ -91,4 +91,12 @@ class ClasificadorAvisoTest {
         assertEquals(ClasificadorAviso.Clase.OTRO, ClasificadorAviso.clasificar("Juego | Recibiste 500 monedas de oro").clase)
         assertEquals(ClasificadorAviso.Clase.OTRO, ClasificadorAviso.clasificar("Aerolínea | Recibiste 2.000 millas").clase)
     }
+
+    @Test
+    fun smsDeNequiNegociosEsEntrada() {
+        val sms = "Nequi: Tu negocio MANANATIALES recibio \$5 de DUGLAS TABORDA el 18/12/2026 a las 12:12 p.m. a traves de Bre-B - Vende mas con Nequi Negocios."
+        assertEquals(ClasificadorAviso.Clase.RECIBIDO, ClasificadorAviso.clasificar(sms).clase)
+        assertEquals("nequi", ClasificadorAviso.entidadDeSms("890806", sms))
+        assertEquals(ClasificadorAviso.Clase.ENVIADO, ClasificadorAviso.clasificar("Recibimos tu pago de \$50.000").clase)
+    }
 }

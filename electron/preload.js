@@ -153,6 +153,13 @@ contextBridge.exposeInMainWorld('electron', {
     olvidarPuerto: () => ipcRenderer.invoke('bascula:olvidar-puerto'),
     /** Busca la báscula sola en los COM (sin báscula recordada). null si no hay. */
     autodetectar: () => ipcRenderer.invoke('bascula:autodetectar'),
+    pausarBusqueda: (ms) => ipcRenderer.invoke('bascula:pausar-busqueda', ms),
+    reanudarBusqueda: () => ipcRenderer.invoke('bascula:reanudar-busqueda'),
+    /** Soporte remoto: puertos, báscula recordada y controladores que faltan. */
+    estado: () => ipcRenderer.invoke('bascula:estado'),
+    diagnostico: () => ipcRenderer.invoke('bascula:diagnostico'),
+    /** Olvida la báscula recordada (si olvidar) y la busca de nuevo en todos los puertos. */
+    buscarDeNuevo: (olvidar) => ipcRenderer.invoke('bascula:buscar-de-nuevo', !!olvidar),
   },
 
   /**
